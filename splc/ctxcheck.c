@@ -5,61 +5,223 @@
 // TODO: 미선언이름사용, 이름중복선언, scene/act 중복선언 같은것을 체크
 // + I II III ... 넘버링이 순서대로 되는지
 
-extern bool ctxcheck(compile_ctx_t *cctx) {
-   ctxcheck_ctx_t octx = {
-      .sourcefile = cctx->sourcefile,
-      .cfg = cctx->cfg,
-      .arena = cctx->arena,
-      .ls = cctx->ls,
-      .errcnt = 0,
-      .errcnt_max = 50,
-      .warncnt = 0,
-      .warncnt_max = 50,
-      .dp = tree_child(cctx->pt, 1),
-      .nrtv = tree_child(cctx->pt, 2)
-   };
-   bool ret = true;
+extern compile_statcode_t ctxcheck(compile_ctx_t *cctx) {
+   compile_statcode_t stat = CompileStatError;
 
-   if (!(octx.errs = array_create(NULL, cctx->arena)))
-      goto err1;
-   if (!(octx.warns = array_create(NULL, cctx->arena)))
-      goto err2;
+   /* `octx` contains many variables and the pointer
+    *  to octx is passed to other functions
+    */
+   ctxcheck_ctx_t *octx;
 
+   // Alloc `octx`
+   if (!(octx = malloc(sizeof *octx))) {
+      cctx->perr = "failed to create octx";
+      PTRACE(cctx);
+      return false;  // nothing to cleanup; early return
+   }
+
+   // Init every field of `octx`
+   if (!init_ctxcheck_ctx(cctx, octx)) {
+      goto cleanup;
+   }
+
+   // Notify the start of the work
    if (cctx->cfg->vbs) {
-      safe_fputs(stdout, ENPREFIX "context-checking...");
+      (void) log(ENPREFIX "context-checking... ");
    }
 
-   /* Warnings */
-   if (check_unused_dp(&octx) != CtxcheckStatOk)
-      goto report_warns;
-
-report_warns:
-   if (octx.warncnt > 0) {
-      report_warnings(&octx);
+   // Check for warnings
+   if (!check_warnings(octx)) {
+      goto cleanup;
    }
 
-   /* Errors */
-   if (check_invalid_goto(&octx) != CtxcheckStatOk)
-      goto report_errors;
-   if (check_empty_scene(&octx) != CtxcheckStatOk)
-      goto report_errors;
-   if (check_empty_line(&octx) != CtxcheckStatOk)
-      goto report_errors;
-
-report_errors:
-   if (octx.errcnt > 0) {
-      report_errors(&octx);
-      ret = false;
+   if (octx->warncnt > 0) {
+      report_warnings(octx);
    }
 
-   if (ret && cctx->cfg->vbs) {
-      safe_vprintf(" " Cgreen "done!" Creset "\n");
+   // Check for errors
+   if (!check_errors(octx)) {
+      stat = CompileStatHalted;
+      goto cleanup;
    }
 
-   ;  /* octx.errs used arena */
-err2:
-   ;  /* octx.errs used arena */
-err1:
+   if (octx->errcnt > 0) {
+      report_errors(octx);
+      goto cleanup;
+   }
+
+   // Notify the end of the work
+   if (cctx->cfg->vbs) {
+      (void) log(Cgreen "done!\n" Creset);
+   }
+
+   stat = CompileStatOk;
+
+cleanup:
+   if (!stat) {
+      PH_COPY(cctx, octx);
+      PTRACE(cctx);
+   }
+   arena_free_fallback(cctx->arena, octx->warns);
+   arena_free_fallback(cctx->arena, octx->errs);
+   free(octx);
+
+   return stat;
+}
+
+static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx) {
+   /*
+    * Inherit cctx
+    */
+   octx->srcname = cctx->sourcefile;
+   octx->cfg = cctx->cfg;
+   octx->arena = cctx->arena;
+   octx->ls = cctx->ls;
+
+   octx->dp = tree_child(cctx->pt, PtSectIdxDp);
+   if (!octx->dp) {
+      octx->perr = "failed to fetch dp";
+      goto err;
+   }
+
+   octx->nrtv = tree_child(cctx->pt, PtSectIdxNrtv);
+   if (!octx->nrtv) {
+      octx->perr = "failed to fetch nrtv";
+      goto err;
+   }
+
+   /*
+    * For tree traversal
+    */
+   octx->status = CtxcheckStatUnknown;
+   octx->act = NULL;
+   octx->scene = NULL;
+   octx->t = NULL;
+   octx->n = NULL;
+   // dp_counters is to be alloc'ed in check_unused_dp()
+   octx->dp_counters = NULL;
+
+   /*
+    * Collect errors
+    */
+   octx->errs = array_create(NULL, cctx->arena);
+   if (!octx->errs) {
+      goto err;
+   }
+
+   octx->errcnt = 0;
+   octx->errcnt_max = 8;
+   octx->err = (ctxcheck_err_ctx_t) {
+      .act = NULL,
+      .scene = NULL,
+      .curr = NULL,
+      .reason = "unknown error",
+      .handle = NULL
+   };
+
+   /*
+    * Collect warnings
+    */
+   octx->warns = array_create(NULL, cctx->arena);
+   if (!octx->warns) {
+      goto err;
+   }
+
+   octx->warncnt = 0;
+   octx->warncnt_max = 8;
+   octx->warn = (ctxcheck_warn_ctx_t) {
+      .act = NULL,
+      .scene = NULL,
+      .curr = NULL,
+      .reason = "unknown warning",
+      .handle = NULL
+   };
+
+   /*
+    * Handle panic
+    */
+   octx->ptrace = cctx->ptrace;
+   octx->perr = "unknown panic";
+   octx->phdlr = NULL;
+   octx->pnctx = NULL;
+
+   // Everything OK
+   return true;
+
+err:
+   PTRACE(octx);
+   return false;
+}
+
+static bool check_warnings(ctxcheck_ctx_t *octx) {
+   bool ret;
+   ctxcheck_statcode_t stat;
+
+   if ((stat = check_unused_dp(octx)) != CtxcheckStatOk) {
+      goto classify;
+   }
+
+classify:
+   switch (stat) {
+      case CtxcheckStatOk         : [[fallthrough]];
+      case CtxcheckStatWarncntMax : {
+         ret = true;
+         break;
+      }
+      case CtxcheckStatErr: {
+         ret = false;
+         break;
+      }
+      default: {
+         octx->perr = "unexpected CtxcheckStat";
+         ret = false;
+         break;
+      }
+   }
+
+   if (!ret) {
+      PTRACE(octx);
+   }
+
+   return ret;
+}
+
+static bool check_errors(ctxcheck_ctx_t *octx) {
+   bool ret;
+   ctxcheck_statcode_t stat;
+
+   if ((stat = check_invalid_goto(octx)) != CtxcheckStatOk) {
+      goto classify;
+   }
+   if ((stat = check_empty_scene(octx)) != CtxcheckStatOk) {
+      goto classify;
+   }
+   if ((stat = check_empty_line(octx)) != CtxcheckStatOk) {
+      goto classify;
+   }
+
+classify:
+   switch (stat) {
+      case CtxcheckStatOk        : [[fallthrough]];
+      case CtxcheckStatErrcntMax : {
+         ret = true;
+         break;
+      }
+      case CtxcheckStatErr: {
+         ret = false;
+         break;
+      }
+      default: {
+         octx->perr = "unexpected CtxcheckStat";
+         ret = false;
+         break;
+      }
+   }
+
+   if (!ret) {
+      PTRACE(octx);
+   }
+
    return ret;
 }
 
@@ -76,7 +238,6 @@ static ctxcheck_statcode_t regerr(ctxcheck_ctx_t *octx) {
 }
 
 static ctxcheck_statcode_t regwarn(ctxcheck_ctx_t *octx) {
-   /* Note: octx->err is intended */
    if (!array_append(octx->warns, &octx->warn, sizeof octx->warn)) {
       return CtxcheckStatErr;
    }
@@ -90,6 +251,7 @@ static ctxcheck_statcode_t regwarn(ctxcheck_ctx_t *octx) {
 
 static void report_errors(ctxcheck_ctx_t *octx) {
    const size_t errs_cnt = array_size(octx->errs);
+
    ctxcheck_err_ctx_t *errctx;
 
    for (size_t i = 0; i < errs_cnt; i++) {
@@ -98,12 +260,13 @@ static void report_errors(ctxcheck_ctx_t *octx) {
    }
 
    if (octx->errcnt == octx->errcnt_max) {
-      safe_vprintf("Error count reached max. Aborting.\n");
+      (void) log("Error count reached max. Aborting.\n");
    }
 }
 
 static void report_warnings(ctxcheck_ctx_t *octx) {
    const size_t warns_cnt = array_size(octx->warns);
+
    ctxcheck_warn_ctx_t *warnctx;
 
    for (size_t i = 0; i < warns_cnt; i++) {
@@ -112,7 +275,7 @@ static void report_warnings(ctxcheck_ctx_t *octx) {
    }
 
    if (octx->warncnt == octx->warncnt_max) {
-      safe_vprintf("Warning count reached max. Warning check stopped.\n");
+      (void) log("Warning count reached max. Warning check stopped.\n");
    }
 }
 
@@ -127,39 +290,45 @@ static inline bool route_scene(ctxcheck_ctx_t *octx) {
 }
 
 static ctxcheck_statcode_t check_invalid_goto(ctxcheck_ctx_t *octx) {
-   bool ret;
-
    octx->status = CtxcheckStatOk;
-   ret = tree_pre_traverse(octx->nrtv, check_invalid_goto_route, 0, octx);
 
-   return ret
-      ? CtxcheckStatOk
-      : CtxcheckStatErrcntMax;
+   // octx->status will be set inside this call
+   (void) tree_pre_traverse(
+      octx->nrtv,
+      check_invalid_goto_route,
+      0,
+      octx
+   );
+
+   return octx->status;
 }
 
 static bool check_invalid_goto_route(tree_t *t, size_t lv, void *ctx) {
-   ctxcheck_ctx_t *octx;
+   ctxcheck_ctx_t *octx = ctx;
+
    bool ret;
 
    (void) lv;
-   octx = ctx;
    octx->t = t;
    octx->n = tree_dat(octx->t);
 
    switch (octx->n->kind) {
-      case NODEKIND_ACT:
+      case NODEKIND_ACT: {
          ret = route_act(octx);
-      break;
-
-      case NODEKIND_SCENE:
+         break;
+      }
+      case NODEKIND_SCENE: {
          ret = route_scene(octx);
-      break;
-
-      case NODEKIND_GOTO:
+         break;
+      }
+      case NODEKIND_GOTO: {
          ret = check_invalid_goto_target(octx);
-      break;
-
-      default: ret = true;
+         break;
+      }
+      default: {
+         ret = true;
+         break;
+      }
    }
 
    return ret;
@@ -167,56 +336,75 @@ static bool check_invalid_goto_route(tree_t *t, size_t lv, void *ctx) {
 
 static bool check_invalid_goto_target(ctxcheck_ctx_t *octx) {
    const nodekind_t dest = octx->n->dat.n;
+
    bool ret;
 
    switch (dest) {
-      case NODEKIND_ACT:
+      case NODEKIND_ACT: {
          ret = check_invalid_goto_target_act(octx);
-      break;
-
-      case NODEKIND_SCENE:
+         break;
+      }
+      case NODEKIND_SCENE: {
          ret = check_invalid_goto_target_scene(octx);
-      break;
-
+         break;
+      }
       /* control never reaches default because `goto` node
-         has either NODEKIND_ACT or NODEKIND_SCENE because
-         of parse_goto()'s logic */
-      default: ret = false;
-      /* Note: return false means that the tree traversal
-         needs to stop */
+       * has either NODEKIND_ACT or NODEKIND_SCENE due to
+       * the way parse_goto() works
+       */
+      default: {
+         octx->perr = "corrupted dest";
+         ret = false;
+      }
+   }
+   if (!ret) {
+      goto err;
    }
 
-   return ret;
+   return true;
+
+err:
+   PTRACE(octx);
+   octx->status = CtxcheckStatErr;
+   // "return false" causes the tree traversal to be stopped
+   return false;
 }
 
 static bool check_invalid_goto_target_act(ctxcheck_ctx_t *octx) {
    const size_t num_acts = tree_clen(octx->nrtv);
+
    const tree_t *act;
    const node_t *goto_rn_dat, *act_rn_dat;
    const char *goto_rn_str, *act_rn_str;
+   size_t i;
 
-   /* nrtv
-         -> act
-            -> romnum (first child)
-      goto
-         -> romnum (first child) */
+   /* AST STRUCTURE
+    *    nrtv
+    *    -> act
+    *          -> romnum (first child)
+    *    goto
+    *    -> romnum (first child)
+    */
 
    goto_rn_dat = tree_chdat(octx->t, 0);
    goto_rn_str = goto_rn_dat->dat.s.run;
 
-   for (size_t i = 0; i < num_acts; i++) {
+   for (i = 0; i < num_acts; i++) {
       act = tree_child(octx->nrtv, i);
       act_rn_dat = tree_chdat(act, 0);
       act_rn_str = act_rn_dat->dat.s.run;
 
       if (!strcmp(goto_rn_str, act_rn_str)) {
-         return true;
-         /* Note: return true means that the tree traversal
-            can continue */
+         break;
       }
    }
+   if (i == num_acts) {
+      goto not_found;
+   }
 
-   /* error path */
+   return true;
+
+not_found:
    octx->err = (ctxcheck_err_ctx_t) {
       .act = octx->act,
       .scene = octx->scene,
@@ -226,43 +414,57 @@ static bool check_invalid_goto_target_act(ctxcheck_ctx_t *octx) {
    };
    octx->status = regerr(octx);
 
+   /* "Not found" is an error, but it doesn't mean
+    * the tree traversal must be stopped as well.
+    * We need to continue the traversal in order to
+    * find whether there are more invalid gotos!
+    * Therefore, we return "true" if regerr is successful.
+    */
+
    return (octx->status == CtxcheckStatOk)
       ? true
-      : false;
+      : false;  // CtxcheckStatErrcntMax falls here
 }
 
 static bool check_invalid_goto_target_scene(ctxcheck_ctx_t *octx) {
    const size_t act_clen = tree_clen(octx->act);
+
    const tree_t *scene;
    const node_t *goto_rn_dat, *scene_rn_dat;
    const char *goto_rn_str, *scene_rn_str;
+   size_t i;
 
    /* nrtv
-         -> act...
-            -> romnum (first child)
-            -> scene...
-               -> romnum (first child)
-      goto
-         -> romnum (first child) */
+    * -> act...
+    *    -> romnum (first child)
+    *    -> scene...
+    *       -> romnum (first child)
+    * goto
+    *    -> romnum (first child)
+    */
 
    goto_rn_dat = tree_chdat(octx->t, 0);
    goto_rn_str = goto_rn_dat->dat.s.run;
 
    /* Note that `i` begins at 1 because the first child
-      of act is not scene but the act's roman numeral node */
-   for (size_t i = 1; i < act_clen; i++) {
+    * of act is not scene but the act's roman numeral node
+    */
+   for (i = 1; i < act_clen; i++) {
       scene = tree_child(octx->act, i);
       scene_rn_dat = tree_chdat(scene, 0);
       scene_rn_str = scene_rn_dat->dat.s.run;
 
       if (!strcmp(goto_rn_str, scene_rn_str)) {
-         return true;
-         /* Note: return true means that the tree traversal
-            can continue */
+         break;
       }
    }
+   if (i == act_clen) {
+      goto not_found;
+   }
 
-   /* error path */
+   return true;
+
+not_found:
    octx->err = (ctxcheck_err_ctx_t) {
       .act = octx->act,
       .scene = octx->scene,
@@ -272,21 +474,30 @@ static bool check_invalid_goto_target_scene(ctxcheck_ctx_t *octx) {
    };
    octx->status = regerr(octx);
 
+   /* "Not found" is an error, but it doesn't mean
+    * the tree traversal must be stopped as well.
+    * We need to continue the traversal in order to
+    * find whether there are more invalid gotos!
+    * Therefore, we return "true" if regerr is successful.
+    */
+
    return (octx->status == CtxcheckStatOk)
       ? true
-      : false;
+      : false;  // CtxcheckStatErrcntMax falls here
 }
 
 static ctxcheck_statcode_t check_empty_scene(ctxcheck_ctx_t *octx) {
-   ctxcheck_statcode_t status = CtxcheckStatErr;
+   ctxcheck_statcode_t stat = CtxcheckStatErr;
+
    size_t nact, nscn;
    tree_t *act, *scn;
 
    /* nrtv
-      -> act
-         -> romnum (first child)
-         -> scene
-            -> romnum (first child) */
+    * -> act
+    *    -> romnum (first child)
+    *    -> scene
+    *       -> romnum (first child)
+    */
 
    nact = tree_clen(octx->nrtv);
 
@@ -297,11 +508,11 @@ static ctxcheck_statcode_t check_empty_scene(ctxcheck_ctx_t *octx) {
       for (size_t s = 1; s < nscn; s++) {
          scn = tree_child(act, s);
 
-         if (tree_clen(scn) != 1) {
+         if (tree_clen(scn) > 1) {
             continue;
          }
+         // scn.clen == 1 means this scene is empty!
 
-         /* error path */
          octx->err = (ctxcheck_err_ctx_t) {
             .act = act,
             .scene = scn,
@@ -309,52 +520,58 @@ static ctxcheck_statcode_t check_empty_scene(ctxcheck_ctx_t *octx) {
             .reason = NULL,
             .handle = ctxcheck_errhandle_empty_scene
          };
-         if ((status = regerr(octx)) != CtxcheckStatOk) {
-            goto cleanup;
+         if ((stat = regerr(octx)) == CtxcheckStatErrcntMax) {
+            goto end;
          }
       }
    }
 
-   status = CtxcheckStatOk;
+   stat = CtxcheckStatOk;
 
-cleanup:
-   return status;
+end:
+   return stat;
 }
 
 static ctxcheck_statcode_t check_empty_line(ctxcheck_ctx_t *octx) {
-   bool ret;
-
    octx->status = CtxcheckStatOk;
-   ret = tree_pre_traverse(octx->nrtv, check_empty_line_route, 0, octx);
 
-   return ret
-      ? CtxcheckStatOk
-      : CtxcheckStatErrcntMax;
+   // octx->status will be set inside this call
+   (void) tree_pre_traverse(
+      octx->nrtv,
+      check_empty_line_route,
+      0,
+      octx
+   );
+
+   return octx->status;
 }
 
 static bool check_empty_line_route(tree_t *t, size_t lv, void *ctx) {
-   ctxcheck_ctx_t *octx;
+   ctxcheck_ctx_t *octx = ctx;
+
    bool ret;
 
    (void) lv;
-   octx = ctx;
    octx->t = t;
    octx->n = tree_dat(octx->t);
 
    switch (octx->n->kind) {
-      case NODEKIND_ACT:
+      case NODEKIND_ACT: {
          ret = route_act(octx);
-      break;
-
-      case NODEKIND_SCENE:
+         break;
+      }
+      case NODEKIND_SCENE: {
          ret = route_scene(octx);
-      break;
-
-      case NODEKIND_LINE:
+         break;
+      }
+      case NODEKIND_LINE: {
          ret = check_empty_line_target(octx);
-      break;
-
-      default: ret = true;
+         break;
+      }
+      default: {
+         ret = true;
+         break;
+      }
    }
 
    return ret;
@@ -362,14 +579,15 @@ static bool check_empty_line_route(tree_t *t, size_t lv, void *ctx) {
 
 static bool check_empty_line_target(ctxcheck_ctx_t *octx) {
    /* line
-         -> char
-         -> stmt... */
+    * -> char
+    * -> stmt...
+    */
 
    if (tree_clen(octx->t) > 1) {
       return true;
    }
+   // clen == 1 means this line is empty!
 
-   /* error path */
    octx->err = (ctxcheck_err_ctx_t) {
       .act = octx->act,
       .scene = octx->scene,
@@ -379,70 +597,90 @@ static bool check_empty_line_target(ctxcheck_ctx_t *octx) {
    };
    octx->status = regerr(octx);
 
+   /* "Empty line" is an error, but it doesn't mean
+    * the tree traversal must be stopped as well.
+    * We need to continue the traversal in order to
+    * find whether there are more empty lines!
+    * Therefore, we return "true" if regerr is successful.
+    */
+
    return (octx->status == CtxcheckStatOk)
       ? true
-      : false;
+      : false;  // CtxcheckStatErrcntMax falls here
 }
 
 static ctxcheck_statcode_t check_unused_dp(ctxcheck_ctx_t *octx) {
-   size_t dp_clen;
-   ctxcheck_statcode_t status;
+   ctxcheck_statcode_t stat = CtxcheckStatErr;
+   size_t dp_clen = tree_clen(octx->dp);
 
-   dp_clen = tree_clen(octx->dp);
    octx->dp_counters = arena_calloc(
       octx->arena,
       dp_clen,
       sizeof *octx->dp_counters
    );
    if (!octx->dp_counters) {
-      return CtxcheckStatErr;
+      octx->perr = "failed to alloc dp_counters";
+      goto cleanup;
    }
 
-   tree_pre_traverse(octx->nrtv, check_unused_dp_route, 0, octx);
+   if (!tree_pre_traverse(octx->nrtv, check_unused_dp_route, 0, octx)) {
+      octx->perr = "check_unused_dp_route returned false";
+      goto cleanup;
+   }
 
    for (size_t i = 0; i < dp_clen; i++) {
       if (octx->dp_counters[i] > 0) {
          continue;
       }
-      /* error path */
+      /* dp_counters[i] == 0 means this character
+       * is unused throughout the spl code
+       */
+
+      // Register a warning
       octx->warn = (ctxcheck_warn_ctx_t) {
          .act = NULL,
          .scene = NULL,
          .curr = tree_child(octx->dp, i),
-         /* fixme maybe this hack? support ctx member instead */
-         .reason = (char *) i,  /* to be used as charidx */
+         // fixme maybe this hack? support ctx member instead
+         .reason = (char *) i,  // to be used as charidx
          .handle = ctxcheck_warnhandle_unused_dp
       };
-      status = regwarn(octx);
-      if (status == CtxcheckStatWarncntMax) {
+      if ((stat = regwarn(octx)) == CtxcheckStatWarncntMax) {
          goto cleanup;
       }
    }
 
-   status = CtxcheckStatOk;
+   stat = CtxcheckStatOk;
 
 cleanup:
    arena_free_fallback(octx->arena, octx->dp_counters);
 
-   return status;
+   if (stat == CtxcheckStatErr) {
+      PTRACE(octx);
+   }
+
+   return stat;
 }
 
 static bool check_unused_dp_route(tree_t *t, size_t lv, void *ctx) {
-   ctxcheck_ctx_t *octx;
+   ctxcheck_ctx_t *octx = ctx;
+
    size_t charidx;
 
    (void) lv;
-   octx = ctx;
    octx->t = t;
    octx->n = tree_dat(octx->t);
 
+   // Filter out every nodekind except NODEKIND_CHAR
    if (octx->n->kind != NODEKIND_CHAR) {
-      return true;
+      goto end;
    }
 
+   // Update dp_counter for this dramatis personae
    charidx = octx->n->dat.n;
    octx->dp_counters[charidx]++;
 
+end:
    return true;
 }
 
@@ -452,7 +690,7 @@ static void ctxcheck_errhandle_default(
    size_t idx
 ) {
    serr_header(idx);
-   safe_vprintf("%s\n", errctx->reason);
+   (void) log("%s\n", errctx->reason);
    diag_template("at here", superctx, errctx->curr);
    under_scene(superctx, errctx->scene);
    under_act(superctx, errctx->act);
@@ -467,7 +705,7 @@ static void ctxcheck_errhandle_invalid_goto(
    node_t *goto_romnum = tree_chdat(errctx->curr, 0);
 
    serr_header(idx);
-   safe_vprintf(
+   (void) log(
       "jump to the nonexistent " Cbmagenta "%s %s\n" Creset,
       (goto_dat->dat.n == NODEKIND_ACT) ? "Act" : "Scene",
       goto_romnum->dat.s.run
@@ -485,7 +723,7 @@ static void ctxcheck_errhandle_empty_scene(
    node_t *rn = tree_chdat(errctx->scene, 0);
 
    serr_header(idx);
-   safe_vprintf(
+   (void) log(
       "the " Cbmagenta "Scene %s" Creset " is empty\n",
       rn->dat.s.run
    );
@@ -502,18 +740,19 @@ static void ctxcheck_warnhandle_unused_dp(
    size_t charidx = (size_t) errctx->reason;
 
    swarn_header(idx);
-   /* assumes that name concatenation done already */
-   safe_vprintf(
+   // Assumes that name concatenation done already
+   (void) log(
       Cemerald "%s" Creset " was declared as "
       Cyellow "dp[%zu]" Creset
       " but not used throughout the source file\n",
-      chardecl_node->dat.s.run, charidx
+      chardecl_node->dat.s.run,
+      charidx
    );
    diag_template("declared at here", superctx, errctx->curr);
 }
 
 static inline void serr_header(size_t idx) {
-   safe_vprintf(
+   (void) log(
       "\n"
       Cbred "> Semantic Error #%zu: " Creset,
       idx + 1
@@ -521,7 +760,7 @@ static inline void serr_header(size_t idx) {
 }
 
 static inline void swarn_header(size_t idx) {
-   safe_vprintf(
+   (void) log(
       "\n"
       Cyellow "> Semantic Warning #%zu: " Creset,
       idx + 1
@@ -537,17 +776,14 @@ static inline void under_scene(ctxcheck_ctx_t *ctx, tree_t *scene) {
 }
 
 static void under_template(const char *kind, ctxcheck_ctx_t *ctx, tree_t *t) {
-   diag_info_t di;
-   node_t *rn;
+   diag_info_t di = get_di(ctx, t);
+   node_t *rn = tree_chdat(t, 0);
 
-   di = get_di(ctx, t);
-   rn = tree_chdat(t, 0);
-
-   safe_vprintf(
+   (void) log(
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " under the "
       Cemerald "%s %s\n" Creset
       "%4d|%s",
-      ctx->sourcefile, di.dat->lnum, di.dat->lpos,
+      ctx->srcname, di.dat->lnum, di.dat->lpos,
       kind, rn->dat.s.run,
       di.dat->lnum, di.ln->run
    );
@@ -555,16 +791,17 @@ static void under_template(const char *kind, ctxcheck_ctx_t *ctx, tree_t *t) {
 
 static void diag_template(const char *msg, ctxcheck_ctx_t *ctx, tree_t *t) {
    diag_info_t di = get_di(ctx, t);
+
    safe_vprintf(
       "[%s:%zu:%zu] " Cbwhite "note: " Creset "%s\n"
       "%4d|" Cbmagenta "%s" Creset,
-      ctx->sourcefile, di.dat->lnum, di.dat->lpos, msg,
+      ctx->srcname, di.dat->lnum, di.dat->lpos, msg,
       di.dat->lnum, di.ln->run
    );
 }
 
 static diag_info_t get_di(ctxcheck_ctx_t *ctx, tree_t *t) {
-   diag_info_t ret = {0};
+   diag_info_t ret;
 
    ret.dat = tree_dat(t);
    ret.ln = array_peek(ctx->ls, ret.dat->lnum - 1);
