@@ -13,7 +13,7 @@ typedef struct {
    tree_t *irt, *nrtv;
    array_t *ls;
    config_t *cfg;
-   const char *sourcefile;
+   const char *srcname;
 } iroptmiz_ctx_t;
 
 static void fold_const(iroptmiz_ctx_t *zctx);

@@ -23,7 +23,7 @@ extern bool parse(compile_ctx_t *cctx) {
    }
 
    pctx->cfg = cctx->cfg;
-   pctx->sourcefile = cctx->srcname;
+   pctx->srcname = cctx->srcname;
    pctx->ls = cctx->ls;
    pctx->toks = cctx->toks;
    pctx->len = array_size(pctx->toks);
@@ -186,7 +186,7 @@ static void report_syntax_errors(parse_ctx_t *pctx) {
 
    safe_vprintf("too many syntax errors."
       " Aborting parsing at [%s:%zu:%zu]\n",
-      pctx->sourcefile, pctx->etok->lnum, pctx->etok->lpos
+      pctx->srcname, pctx->etok->lnum, pctx->etok->lpos
    );
 }
 
@@ -2035,7 +2035,7 @@ static void print_syntax_error(void *item, size_t idx, void *ctx) {
    );
    safe_vprintf(
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " found here\n",
-      pctx->sourcefile, lnum, lpos
+      pctx->srcname, lnum, lpos
    );
    safe_vprintf(  /* " hero " */
       "%4d|%.*s",
@@ -2064,7 +2064,7 @@ static void synwarn(parse_ctx_t *pctx) {
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " problematic since here\n"
       "%4d|%.*s" Cbblue "%s" Creset "\n",
       pctx->reason,
-      pctx->sourcefile, lnum, lpos,
+      pctx->srcname, lnum, lpos,
       lnum, lpos - 1, l->run, &l->run[lpos - 1]
    );
 }
@@ -2083,7 +2083,7 @@ static void synerr(parse_ctx_t *pctx) {
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " problematic since here\n"
       "%4d|%.*s" Cbblue "%s" Creset "\n",
       pctx->reason,
-      pctx->sourcefile, lnum, lpos,
+      pctx->srcname, lnum, lpos,
       lnum, lpos - 1, l->run, &l->run[lpos - 1]
    );
    exit(EXIT_FAILURE);

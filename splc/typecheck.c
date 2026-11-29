@@ -12,7 +12,7 @@ extern void typecheck(compile_ctx_t *cctx) {
    tctx.title = tree_child(tctx.pt, 0);
    tctx.dp = tree_child(tctx.pt, 1);
    tctx.cfg = cctx->cfg;
-   tctx.sourcefile = cctx->srcname;
+   tctx.srcname = cctx->srcname;
    tctx.ls = cctx->ls;
 
    if (cctx->cfg->vbs) safe_fputs(stdout, ENPREFIX "type-checking...");
@@ -206,7 +206,7 @@ static void semerr_badword(typecheck_ctx_t *tctx) {
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " problematic at here\n"
       "%4d|%.*s" Cbblue "%s" Creset "%s\n",
       tctx->reason, tctx->n->dat.s.run,
-      tctx->sourcefile, lnum, lpos,
+      tctx->srcname, lnum, lpos,
       lnum, lpos - 1, l->run,
       tctx->n->dat.s.run, &l->run[lpos - 1 + tctx->n->dat.s.len]
    );
@@ -231,10 +231,10 @@ static void semerr_dupname(
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " first declared at here\n"
       "%4d|%.*s" Cbblue "%s" Creset "%s",
       curr->dat.s.run,
-      tctx->sourcefile, curr->lnum, curr->lpos,
+      tctx->srcname, curr->lnum, curr->lpos,
       curr->lnum, curr->lpos - 1, cl->run,
          curr->dat.s.run, &cl->run[curr->lpos - 1 + curr->dat.s.len],
-      tctx->sourcefile, prev->lnum, prev->lpos,
+      tctx->srcname, prev->lnum, prev->lpos,
       prev->lnum, prev->lpos - 1, pl->run,
          prev->dat.s.run, &pl->run[prev->lpos - 1 + prev->dat.s.len]
    );

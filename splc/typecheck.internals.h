@@ -16,7 +16,7 @@ typedef struct {
    const char *reason;
    tree_t *pt, *title, *dp;
    config_t *cfg;
-   const char *sourcefile;
+   const char *srcname;
    array_t *ls;
    tree_t *t;  /* temporary tree */
    node_t *n;  /* temporary tree.dat */

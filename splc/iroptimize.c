@@ -62,7 +62,7 @@ extern void iroptimize(compile_ctx_t *cctx) {
    zctx.cfg = cctx->cfg;
    zctx.irt = cctx->irt;
    zctx.nrtv = tree_child(zctx.irt, 1);
-   zctx.sourcefile = cctx->srcname;
+   zctx.srcname = cctx->srcname;
 
    if (cctx->cfg->vbs) safe_fputs(stdout, ENPREFIX "optimizing IR...");
 
@@ -194,7 +194,7 @@ static void warn(iroptmiz_ctx_t *zctx, size_t lnum, size_t lpos) {
       "[%s:%zu:%zu] " Cbwhite "note:" Creset " problematic since here\n"
       "%4d|%.*s" Cbblue "%s" Creset "\n",
       msgs.warn.optimizer.flow,
-      zctx->sourcefile, lnum, lpos,
+      zctx->srcname, lnum, lpos,
       lnum, lpos - 1, l->run, &l->run[lpos - 1]
    );
 }

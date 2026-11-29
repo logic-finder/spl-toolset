@@ -25,7 +25,7 @@
 typedef struct {
    arena_t *arena;
    config_t *cfg;
-   const char *sourcefile;
+   const char *srcname;
    array_t *ls;  /* array of line_t */
    array_t *toks;  /* token stream */
    token_t *tok;   /* toks[idx] */
