@@ -102,9 +102,9 @@ struct ctxcheck_ctx {
    void *pnctx;
 };
 
-/***********************
- * FUNCTION PROTOTYPES *
- ***********************/
+/**************
+ * PROTOTYPES *
+ **************/
 
 static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx);
 
