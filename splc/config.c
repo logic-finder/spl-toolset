@@ -34,13 +34,40 @@ extern bool init_config(compile_ctx_t *cctx) {
 
    cfg_ctx_t *fctx;
 
+   /* Set dummy values first so that cfg can have
+    * initialized values even if this function should
+    * fail later. Specifically, `srcnames = NULL` is
+    * important because array_destroy(NULL) is valid
+    */
+   cctx->cfg->srcnames = NULL;
+   cctx->cfg->hlp = false;
+   cctx->cfg->dbg = false;
+   cctx->cfg->kwi = false;
+   cctx->cfg->vsn = 0;
+   cctx->cfg->dmp = false;
+   cctx->cfg->opt = false;
+   cctx->cfg->drt = false;
+   cctx->cfg->vbs = false;
+   cctx->cfg->drn = false;
+   cctx->cfg->job = 0;
+   cctx->cfg->std = StdoptUnknown;
+   cctx->cfg->lng = LngoptUnknown;
+   cctx->cfg->tgt = TgtoptUnknown;
+   cctx->cfg->asmbly = false;
+   cctx->cfg->disasm = false;
+   cctx->cfg->pdt = false;
+   cctx->cfg->w_kc = false;
+   cctx->cfg->w_bp = false;
+
+   // Create fctx to use PH_COPY
    if (!(fctx = create_fctx(cctx))) {
-      goto cleanup;
+      PTRACE(cctx);
+      return false;  // nothing to cleanup; early return
    }
 
-   // To be freed later in destroy_config
-   if (!(cctx->cfg->source_files = array_create(NULL, NULL))) {
-      fctx->perr = "failed to create cfg->srcs";
+   // Init necessary options to default values
+   if (!(cctx->cfg->srcnames = array_create(NULL, NULL))) {
+      fctx->perr = "failed to create cfg->srcnames";
       goto cleanup;
    }
 
@@ -49,6 +76,7 @@ extern bool init_config(compile_ctx_t *cctx) {
    cctx->cfg->std = StdoptSpl01;
    cctx->cfg->lng = LngoptEn;
 
+   // Everything OK
    stat = true;
 
 cleanup:
@@ -58,12 +86,19 @@ cleanup:
    }
    destroy_fctx(fctx);
 
-   return stat;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
 extern void destroy_config(compile_ctx_t *cctx) {
    free(cctx->cfg->out);
-   array_destroy(cctx->cfg->source_files);
+   array_destroy(cctx->cfg->srcnames);
 }
 
 extern bool apply_config(compile_ctx_t *cctx) {
@@ -73,7 +108,8 @@ extern bool apply_config(compile_ctx_t *cctx) {
 
    // Init fctx
    if (!(fctx = create_fctx(cctx))) {
-      goto cleanup;
+      PTRACE(cctx);
+      return false;  // nothing to cleanup; early return
    }
 
    // Check for -hvvv first
@@ -98,8 +134,8 @@ extern bool apply_config(compile_ctx_t *cctx) {
    }
 
    // source files are not specified?
-   if (0 == array_size(cctx->cfg->source_files)) {
-      cctx->perr = "empty cfg->srcs";
+   if (array_size(cctx->cfg->srcnames) == 0) {
+      cctx->perr = "empty cfg->srcnames";
       goto cleanup;
    }
 
@@ -127,7 +163,14 @@ cleanup:
    }
    destroy_fctx(fctx);
 
-   return stat;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
 static bool print_manpage(cfg_ctx_t *fctx) {

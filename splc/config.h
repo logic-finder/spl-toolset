@@ -6,21 +6,24 @@
 #include "array.adt.h"
 
 typedef enum {
+   StdoptUnknown,
    StdoptSpl01,
    StdoptCor27
 } stdopt_t;
 
 typedef enum {
+   LngoptUnknown,
    LngoptEn,
    LngoptKo
 } lngopt_t;
 
 typedef enum {
+   TgtoptUnknown,
    TgtoptC
 } tgtopt_t;
 
 typedef struct config {
-   array_t *source_files;
+   array_t *srcnames;
    bool hlp;
    bool dbg;
    bool kwi;
