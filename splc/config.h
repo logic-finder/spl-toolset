@@ -46,7 +46,7 @@ bool init_config(compile_ctx_t *cctx);
 
 void destroy_config(compile_ctx_t *cctx);
 
-void apply_config(compile_ctx_t *cctx);
+bool apply_config(compile_ctx_t *cctx);
 
 extern config_t cfg;
 
