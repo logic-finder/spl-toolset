@@ -35,6 +35,8 @@ typedef struct {
 
 typedef bool writer_t(asm_ctx_t *actx);
 
+static bool init_asm_ctx(compile_ctx_t *cctx, asm_ctx_t *actx);
+
 static bool write2dest(asm_ctx_t *actx);
 
 static tree_callback_t setoffset_route;

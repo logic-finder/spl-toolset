@@ -3,37 +3,108 @@
 
 extern bool assemble(compile_ctx_t *cctx) {
    /* OBJECT FILE STRUCTURE
-         Section 0 - Header      : total 21 bytes
-            format indicator     - 4 bytes; BE; contains "SPLO"
-            debug flag           - 1 byte
-            sect 0 pos           - 4 bytes
-            sect 1 pos           - 4 bytes
-            sect 2 pos           - 4 bytes
-            sect 3 pos           - 4 bytes
-
-         Section 1 - Code        : variable size
-            binary data...       - variable size
-
-         Section 2 - Debug Info  : (optional section) variable size
-            entry count          - 4 bytes
-            entry...             - each 8 + n bytes
-               opcode pos        - n bytes; equals SPL_INT_SIZ
-               src file line     - 4 bytes;
-               src file pos      - 4 bytes;
-
-         Section 3 - Source File : (optional section) variable size
-            text data...         - variable size
+    *    Section 0 - Header      : total 21 bytes
+    *       format indicator     - 4 bytes; BE; contains "SPLO"
+    *       debug flag           - 1 byte
+    *       sect 0 pos           - 4 bytes
+    *       sect 1 pos           - 4 bytes
+    *       sect 2 pos           - 4 bytes
+    *       sect 3 pos           - 4 bytes
+    *
+    *    Section 1 - Code        : variable size
+    *       binary data...       - variable size
+    *
+    *    Section 2 - Debug Info  : (optional section) variable size
+    *       entry count          - 4 bytes
+    *       entry...             - each 8 + n bytes
+    *          opcode pos        - n bytes; equals SPL_INT_SIZ
+    *          src file line     - 4 bytes;
+    *          src file pos      - 4 bytes;
+    *
+    *    Section 3 - Source File : (optional section) variable size
+    *       text data...         - variable size
     */
 
-   bool fclosed = false;
-   asm_ctx_t *actx = NULL;
+   bool stat = false;
+   bool fopened = false;
+
+   asm_ctx_t *actx;
 
    // Init actx
    if (!(actx = malloc(sizeof *actx))) {
       cctx->perr = "failed to create actx";
-      goto end;
+      PTRACE(cctx);
+      return false;  // nothing to cleanup; early return
    }
 
+   if (!init_asm_ctx(cctx, actx)) {
+      goto cleanup;
+   }
+
+   // Create a destination file
+   if (!(actx->fp = fopen_safe(actx->destname, "w", &fopened))) {
+      actx->perr = "failed to fopen dest";
+      goto cleanup;
+   }
+
+   // Notify the start of the work
+   if (cctx->cfg->vbs) {
+      (void) log(
+         ENPREFIX "generating object file "
+         Cbyellow "\"%s\"" Creset "... ",
+         actx->destname
+      );
+   }
+
+   // Write .splo into the destination
+   if (!write2dest(actx)) {
+      goto cleanup;
+   }
+
+   // Notify the end of the work
+   if (cctx->cfg->vbs) {
+      (void) log(
+         Cgreen "done! " Creset
+         "(total " Cbwhite "%" SPL_UINT_FMTSPC Creset " bytes)\n",
+         actx->offset
+      );
+   }
+
+   // Note that cleanup CAN fail
+   stat = true;
+
+   /* The order of cleanup is very important:
+    * fclose_wrap() presumes fopen() has been successful;
+    * remove() presumes fclose_wrap() has been successful.
+    */
+cleanup:
+   if (!fopened) {
+      goto free;
+   }
+   if (!fclose_wrap(actx->fp)) {
+      stat = false;
+      actx->perr = "failed to fclose";
+      goto free;
+   }
+   if (!cctx->cfg->drn) {
+      goto free;
+   }
+   if (remove(actx->destname)) {
+      stat = false;
+      actx->perr = "failed to remove dest";
+      goto free;
+   }
+free:
+   if (!stat) {
+      PH_COPY(cctx, actx);
+      PTRACE(cctx);
+   }
+   free(actx);
+
+   return stat;
+}
+
+static bool init_asm_ctx(compile_ctx_t *cctx, asm_ctx_t *actx) {
    actx->destname = cctx->cfg->out;
    actx->cfg = cctx->cfg;
    actx->le = isle();
@@ -46,68 +117,13 @@ extern bool assemble(compile_ctx_t *cctx) {
    actx->phdlr = NULL;
    actx->pnctx = NULL;
 
-   // Create a destination file
-   if (!(actx->fp = fopen(actx->destname, "w"))) {
-      actx->perr = "failed to fopen dest";
-      goto err;
-   }
-
-   // Notify the start of the work
-   if (cctx->cfg->vbs) {
-      if (!log(
-         ENPREFIX "generating object file "
-         Cbyellow "\"%s\"" Creset "... ",
-         actx->destname
-      )) {
-         goto err;
-      }
-   }
-
-   // Write .splo into the destination
-   if (!write2dest(actx)) {
-      goto err;
-   }
-
-   // Notify the end of the work
-   if (cctx->cfg->vbs) {
-      if (!log(
-         Cgreen "done! " Creset
-         "(total " Cbwhite "%" SPL_UINT_FMTSPC Creset " bytes)\n",
-         actx->offset
-      )) {
-         goto err;
-      }
-   }
-
-   // Clean up
-   if (fclose(actx->fp) == EOF) {
-      fclosed = true;
-      actx->perr = "failed to fclose";
-      goto err;
-   }
-
-   if (cctx->cfg->drn) {
-      if (remove(actx->destname)) {
-         actx->perr = "failed to remove dest";
-         goto err;
-      }
-   }
-
-   // Normal execution path
    return true;
-
-err:
-   FCLOSE_ERR_PATH(fclosed, actx->fp);
-   PH_COPY(cctx, actx);
-end:
-   PTRACE(actx);
-   return false;
 }
 
 static bool write2dest(asm_ctx_t *actx) {
    /* This string is used in all panic situations
-      which occurred while writing to dest unless
-      overwritten to dedicated error message
+    * which occurred while writing to dest unless
+    * overwritten to dedicated error message
     */
    actx->perr = "error occurred while writing to dest";
 
@@ -153,10 +169,10 @@ err:
 
 static bool setoffset_route(tree_t *t, size_t lv, void *ctx) {
    /* SIZE
-         opcode  - 1 byte
-         var     - 1 byte
-         person  - SPL_INT_SIZ bytes
-         const   - SPL_INT_SIZ bytes
+    *    opcode  - 1 byte
+    *    var     - 1 byte
+    *    person  - SPL_INT_SIZ bytes
+    *    const   - SPL_INT_SIZ bytes
     */
 
    irnode_t *n = tree_dat(t);
@@ -579,14 +595,21 @@ static tree_t *find_nearest_opcode(
                continue;
             }
             op = tree_child(block, 0);
-            return op;
+            goto outside;
          }
          b = 0;
       }
       s = 0;
    }
 
-   // Control never reaches here
+outside:
+   if (a == nrtv_siz) {
+      goto err;
+   }
+
+   return op;
+
+err:
    actx->perr = "deviated control";
    PTRACE(actx);
    return NULL;
@@ -640,6 +663,7 @@ static bool write_dbginfo_route(tree_t *t, size_t lv, void *ctx) {
 
    (void) lv;
 
+   // Early return if this node is not an opcode
    if (n->kind != IrnodekindOpcode) {
       return true;
    }
