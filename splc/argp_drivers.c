@@ -61,9 +61,10 @@ static bool drive_job(argtok_t *tok, argerr_t *err) {
    char *end;
    unsigned long ret;
 
-   // --job 128
-   //       ^~~
-   //       tok->value
+   /* --job 128
+    *       ^~~
+    *       tok->value
+    */
 
    // Check if tok->value begins with '-'
    if ('-' == tok->value[strspn(tok->value, whitespaces)]) {
@@ -97,8 +98,6 @@ err:
 }
 
 static bool drive_output(argtok_t *tok, argerr_t *err) {
-   (void) err;
-
    if (!(cfg.out = strdup(tok->value))) {
       err->reason = "failed to strdup tok->value";
       goto err;
@@ -209,9 +208,10 @@ static bool drive_target(argtok_t *tok, argerr_t *err) {
    const mapper_t *map;
    size_t i;
 
-   // Note: since strcasecmp() is used, all the following
-   // would be treated as the same:
-   //    haskell Haskell HASKELL etc...
+   /* Since strcasecmp() is used, all the following
+    * would be treated as the same:
+    *    haskell Haskell HASKELL etc...
+    */
 
    for (i = 0; i < accept_set_len; i++) {
       map = &accept_set[i];
@@ -309,7 +309,7 @@ static bool errhandle_unrecognized_value(
    errhandle_unrecognized_value_ctx_t *ectx = ctx;
    find_alikes_ret_t ret = { .alikes = NULL };
 
-   const char *err;
+   const char *err;  // error reason
 
    (void) reason;
    ret = find_alikes(
@@ -324,39 +324,24 @@ static bool errhandle_unrecognized_value(
       goto cleanup;  // something wrong: size or alloc issue
    }
 
-   // Set common error message
-   err = "failed to printf";
-
-   if (!log(
-      "%s: unrecognized value " Cbwhite "'%s'" Creset ".",
+   (void) log(
+      "%s: unrecognized value " Cbwhite "'%s'" Creset ". ",
       tok->field, tok->value
-   )) {
-      goto cleanup;
-   }
+   );
 
-   if (!log(" Do you mean ")) {
-      goto cleanup;
-   }
+   (void) log("Do you mean ");
 
    if (ret.nmemb == 1) {
-      if (!log(Cbgreen "'%s'" Creset "?\n", ret.alikes[0])) {
-         goto cleanup;
-      }
+      (void) log(Cbgreen "'%s'" Creset "?\n", ret.alikes[0]);
    }
    else {
-      if (!log("one of the following?\n\t" Cbgreen)) {
-         goto cleanup;
-      }
+      (void) log("one of the following?\n\t" Cbgreen);
 
       for (size_t i = 0; i < ret.nmemb; i++) {
-         if (!log("%s  ", ret.alikes[i])) {
-            goto cleanup;
-         }
+         (void) log("%s  ", ret.alikes[i]);
       }
 
-      if (!log(Creset "\n")) {
-         goto cleanup;
-      }
+      (void) log(Creset "\n");
    }
 
    stat = true;
@@ -365,12 +350,8 @@ cleanup:
    free(ret.alikes);
 
    if (!stat) {
-      goto err;
+      FATAL(err);
    }
 
-   return true;
-
-err:
-   FATAL(err);
-   return false;
+   return stat;
 }
