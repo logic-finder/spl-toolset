@@ -130,6 +130,8 @@ extern void *tree_dat(const tree_t *t) {
    return t->dat;
 }
 
+// fixme: idx 체크 명시적으로 해서 NULL 반환
+// 다른 자료구조에서도 idx 쓰는거 다 이런식으로 바꾸자
 extern tree_t *tree_child(const tree_t *t, int idx) {
    return t->children[idx];
 }
