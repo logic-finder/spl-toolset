@@ -9,8 +9,8 @@ extern void irgenerate(compile_ctx_t *cctx) {
    /* irt -> [0] dp
           -> [1] nrtv */
 
-   ictx.pt_dp = tree_child(cctx->pt, 1);
-   ictx.pt_nrtv = tree_child(cctx->pt, 2);
+   ictx.pt_dp   = tree_child(cctx->pt, PtSectIdxDp);
+   ictx.pt_nrtv = tree_child(cctx->pt, PtSectIdxNrtv);
 
    if (cctx->cfg->vbs) safe_fputs(stdout, ENPREFIX "generating IR...");
 

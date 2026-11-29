@@ -5,9 +5,9 @@ extern void transpile(compile_ctx_t *cctx) {
    tree_t *title, *dp, *nrtv;
 
    fp = safe_fopen(FP_NAME, "w");
-   title = tree_child(cctx->pt, 0);
-   dp    = tree_child(cctx->pt, 1);
-   nrtv  = tree_child(cctx->pt, 2);
+   title = tree_child(cctx->pt, PtSectIdxTitle);
+   dp    = tree_child(cctx->pt, PtSectIdxDp);
+   nrtv  = tree_child(cctx->pt, PtSectIdxNrtv);
    you_flag = false;
 
    safe_fputs(stdout, ENPREFIX "transpiling...");
