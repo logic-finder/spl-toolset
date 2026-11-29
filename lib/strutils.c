@@ -274,8 +274,8 @@ extern char *tolower_str(const char *orig) {
    char *dest;
 
    bufsiz = strlen(orig);
-   /* +1 for \0 */
-   if (!(dest = safe_malloc(bufsiz + 1))) {
+   // +1 for \0
+   if (!(dest = malloc(bufsiz + 1))) {
       return NULL;
    }
 
