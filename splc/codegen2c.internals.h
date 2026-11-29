@@ -26,6 +26,8 @@ typedef struct {
 
 static const char *indent = "   ";
 
+static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx);
+
 static char *create_dest(cg2c_ctx_t *gctx);
 static bool write2dest(cg2c_ctx_t *gctx);
 

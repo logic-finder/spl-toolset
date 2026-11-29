@@ -5,8 +5,10 @@
 // fixme: buffer에 작성하고 나중에 한꺼번에 dest에 fwrite하는 것이 좋겠음
 
 extern bool transpile2c(compile_ctx_t *cctx) {
-   bool fclosed = false;
-   cg2c_ctx_t *gctx = NULL;
+   bool stat = false;
+   bool fopened = false;
+
+   cg2c_ctx_t *gctx;
 
    // Init gctx
    if (!(gctx = malloc(sizeof *gctx))) {
@@ -15,6 +17,81 @@ extern bool transpile2c(compile_ctx_t *cctx) {
       return false;
    };
 
+   if (!init_cg2c_ctx(cctx, gctx)) {
+      goto cleanup;
+   }
+
+   // Create a destination file
+   if (!(gctx->destname = create_dest(gctx))) {
+      goto cleanup;
+   }
+
+   if (!(gctx->fp = fopen_safe(gctx->destname, "w", &fopened))) {
+      gctx->perr = "failed to fopen dest";
+      goto cleanup;
+   }
+
+   // Notify the start of the work
+   if (cctx->cfg->vbs) {
+      if (!log(
+         ENPREFIX "transpiling into the target language "
+         Cbwhite "C" Creset "..."
+      )) {
+         goto cleanup;
+      }
+   }
+
+   // Write C codes into the desination
+   if (!write2dest(gctx)) {
+      goto cleanup;
+   }
+
+   // Notify the end of the work
+   if (cctx->cfg->vbs) {
+      if (!log(
+         " " Cgreen "done!" Creset "\t(output=" Cbyellow "%s" Creset ")\n",
+         gctx->destname
+      )) {
+         goto cleanup;
+      }
+   }
+
+   // Note that cleanup CAN fail
+   stat = true;
+
+   /* The order of cleanup is very important:
+    * fclose_wrap() presumes fopen() has been successful;
+    * remove() presumes fclose_wrap() has been successful.
+    */
+cleanup:
+   if (!fopened) {
+      goto free;
+   }
+   if (!fclose_wrap(gctx->fp)) {
+      stat = false;
+      gctx->perr = "failed to fclose";
+      goto free;
+   }
+   if (!cctx->cfg->drn) {
+      goto free;
+   }
+   if (remove(gctx->destname)) {
+      stat = false;
+      gctx->perr = "failed to remove dest";
+      goto free;
+   }
+free:
+   if (!stat) {
+      PH_COPY(cctx, gctx);
+      PTRACE(cctx);
+   }
+   free(gctx->destname);
+   free(gctx);
+
+   return stat;
+}
+
+static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx) {
    gctx->srcname = cctx->sourcefile;
    gctx->destname = NULL;
    gctx->irt = cctx->irt;
@@ -28,74 +105,21 @@ extern bool transpile2c(compile_ctx_t *cctx) {
    gctx->phdlr = NULL;
    gctx->pnctx = NULL;
 
-   // Create a destination file
-   if (!create_dest(gctx)) {
-      goto err;
-   }
-
-   // Notify the start of the work
-   if (cctx->cfg->vbs) {
-      (void) printf(
-         ENPREFIX "transpiling into the target language " Cbwhite "C" Creset "..."
-      );
-   }
-
-   // Write C codes into the desination
-   if (!write2dest(gctx)) {
-      goto err;
-   }
-
-   // Notify the end of the work
-   if (cctx->cfg->vbs) {
-      (void) printf(
-         " " Cgreen "done!" Creset "\t(output=" Cbyellow "%s" Creset ")\n",
-         gctx->destname
-      );
-   }
-
-   // Clean up
-   if (fclose(gctx->fp)) {
-      fclosed = true;
-      gctx->perr = "failed to fclose";
-      goto err;
-   }
-
-   if (cctx->cfg->drn) {
-      if (remove(gctx->destname)) {
-         gctx->perr = "failed to remove dest";
-         goto err;
-      }
-   }
-
-   free(gctx->destname);
-
-   // Normal execution path
    return true;
-
-err:
-   PTRACE(gctx);
-   PH_COPY(cctx, gctx);
-   FCLOSE_ERR_PATH(fclosed, gctx->fp);
-   return false;
 }
 
 static char *create_dest(cg2c_ctx_t *gctx) {
    char *destname = NULL;
 
-   // Make destname: basename(srcname) + ".c"
-   // i.e. "hello.spl" -> "hello.c"
+   /* Make destname: basename(srcname) + ".c"
+    * i.e. "hello.spl" -> "hello.c"
+    */
    if (!(destname = make_destname(gctx->srcname, C_EXTENSION))) {
       gctx->perr = "failed to make_destname";
       goto err;
    }
    if (destname == gctx->srcname) {
       gctx->perr = "problematic srcname";
-      goto err;
-   }
-
-   // Fopen with destname
-   if (!(gctx->fp = fopen(destname, "w"))) {
-      gctx->perr = "failed fopen dest";
       goto err;
    }
 
@@ -107,11 +131,10 @@ err:
 }
 
 static bool write2dest(cg2c_ctx_t *gctx) {
-   int nchar;
-
-   // This string is used in all panic situations
-   // which occurred while writing to dest unless
-   // overwritten to dedicated error message
+   /* This string is used in all panic situations
+    * which occurred while writing to dest unless
+    * overwritten to dedicated error message
+    */
    gctx->perr = "error occurred while writing to dest";
 
    /*
@@ -119,8 +142,7 @@ static bool write2dest(cg2c_ctx_t *gctx) {
     */
 
    // Write header
-   nchar = fprintf(gctx->fp, "#include <splrt/splrt.h>\n");
-   if (nchar < 0) {
+   if (!fprintf_safe(gctx->fp, "#include <splrt/splrt.h>\n")) {
       goto err;
    }
 
@@ -130,8 +152,7 @@ static bool write2dest(cg2c_ctx_t *gctx) {
    }
 
    // Write the beginning of main
-   nchar = fprintf(gctx->fp, "int main(void) {\n");
-   if (nchar < 0) {
+   if (!fprintf_safe(gctx->fp, "int main(void) {\n")) {
       goto err;
    }
 
@@ -146,28 +167,25 @@ static bool write2dest(cg2c_ctx_t *gctx) {
    }
 
    // Write cleanup code
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "\n%scleanup_runtime(rctx);\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
    // Write return 0 for main
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sreturn 0;\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
    // Write the end of main
-   nchar = fprintf(gctx->fp, "}\n");
-   if (nchar < 0) {
+   if (!fprintf_safe(gctx->fp, "}\n")) {
       goto err;
    }
 
@@ -182,12 +200,11 @@ err:
 static bool codegen_title(cg2c_ctx_t *gctx) {
    node_t *n = tree_dat(gctx->title);
 
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "\n/* %s */\n\n",
       n->dat.s.run
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -204,28 +221,26 @@ static bool codegen_locals(cg2c_ctx_t *gctx) {
    size_t dpsz = tree_clen(gctx->pt_dp);
 
    node_t *node;
-   int nchar;
 
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srt_ctx_t *rctx = init_runtime(%u);\n",
       indent,
       irnode->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
    for (size_t i = 0; i < dpsz; i++) {
       node = tree_chdat(gctx->pt_dp, i);
-      nchar = fprintf(
+
+      if (!fprintf_safe(
          gctx->fp,
          "%sstage_setname(rctx->st, %u, \"%s\");\n",
          indent,
          i,
          node->dat.s.run
-      );
-      if (nchar < 0) {
+      )) {
          goto err;
       }
    }
@@ -281,13 +296,12 @@ static bool handle_scene(cg2c_ctx_t *gctx) {
    irnode_t *act_dat = tree_dat(act);
 
    // fixme: use KEYWRD_ACT _SCENE
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "\nAct_%s_Scene_%s:\n",
       act_dat->dat.s.run,
       gctx->n->dat.s.run
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -306,18 +320,17 @@ static bool handle_block(cg2c_ctx_t *gctx) {
 
    // Do not emit the label for the 0th block
    if (gctx->n->dat.ui == 0) {
-      return false;
+      return true;
    }
 
    // Write the label for nth block
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "\nAct_%s_Scene_%s_L%u:\n",
       act_dat->dat.s.run,
       scene_dat->dat.s.run,
       gctx->n->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -477,13 +490,12 @@ static bool codegen_set(cg2c_ctx_t *gctx) {
    // only possible: SET const X
    irnode_t *p2 = tree_chdat(gctx->t, 1);
 
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = %d;\n",
       indent,
       p2->dat.i
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -556,23 +568,19 @@ err:
 }
 
 static bool codegen_asgn_var_hearer(cg2c_ctx_t *gctx) {
-   int nchar;
-
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sset_hearer(rctx);\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = rctx->dp[rctx->h];\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -584,12 +592,11 @@ err:
 }
 
 static bool codegen_asgn_var_teller(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = rctx->dp[rctx->t];\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -601,21 +608,18 @@ err:
 }
 
 static bool codegen_asgn_person(cg2c_ctx_t *gctx, irnode_t *p2) {
-   int nchar;
-
    // dp[0] is equal to irvar[dp_begin]
    if (p2->dat.ui < Irvar_Dp_Begin) {
       gctx->perr = "corrupted dp[n]";
       goto err;
    }
 
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = rctx->dp[%u];\n",
       indent,
       p2->dat.ui - Irvar_Dp_Begin
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -629,14 +633,13 @@ err:
 static bool codegen_enterlike(cg2c_ctx_t *gctx, const char *op) {
    irnode_t *p1 = tree_chdat(gctx->t, 0);
 
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sstage_%s(rctx->st, %u);\n",
       indent,
       op,
       p1->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -648,14 +651,15 @@ err:
 }
 
 static bool codegen_exeunt(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sstage_exeunt(rctx->st);\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
+
+   return true;
 
 err:
    PTRACE(gctx);
@@ -665,25 +669,21 @@ err:
 static bool codegen_speak(cg2c_ctx_t *gctx) {
    irnode_t *p1 = tree_chdat(gctx->t, 0);
 
-   int nchar;
-
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sassert_offstage(rctx, %u);\n",
       indent,
       p1->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->t = %d;\n",
       indent,
       p1->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -704,13 +704,12 @@ static bool codegen_push(cg2c_ctx_t *gctx) {
    }
 
    // only possible: PUSH teller|hearer|const
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sif (!stack_push(rctx->s, %s)) goto cleanup;\n",
       indent,
       var
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -757,24 +756,20 @@ err:
 }
 
 static bool codegen_pop_hearer(cg2c_ctx_t *gctx) {
-   int nchar;
-
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sset_hearer(rctx);\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
-   nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sif (!stack_pop(rctx->s, &rctx->dp[rctx->h])) "
       "goto cleanup;\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -786,13 +781,12 @@ err:
 }
 
 static bool codegen_pop_ol(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sif (!stack_pop(rctx->s, &rctx->ol)) "
       "goto cleanup;\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -804,13 +798,12 @@ err:
 }
 
 static bool codegen_pop_or(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sif (!stack_pop(rctx->s, &rctx->or)) "
       "goto cleanup;\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -823,13 +816,12 @@ err:
 
 static bool codegen_binary_op(cg2c_ctx_t *gctx, const char *op) {
    // only possible: <op> const l r
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = op_%s(rctx->ol, rctx->or);\n",
       indent,
       op
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -841,15 +833,16 @@ err:
 }
 
 static bool codegen_unary_op(cg2c_ctx_t *gctx, const char *op) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = op_%s(rctx->ol);\n",
       indent,
       op
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
+
+   return true;
 
 err:
    PTRACE(gctx);
@@ -865,13 +858,12 @@ static bool codegen_twice(cg2c_ctx_t *gctx) {
       goto err;
    }
 
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cnst = op_2x(%s);\n",
       indent,
       var
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -883,13 +875,12 @@ err:
 }
 
 static bool codegen_io(cg2c_ctx_t *gctx, const char *op) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sio_%s(rctx);\n",
       indent,
       op
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -934,13 +925,12 @@ err:
 
 static bool codegen_goto_act(cg2c_ctx_t *gctx, const char *romnum) {
    // fixme: use KEYWRD_ACT _SCENE
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sgoto Act_%s_Scene_I;\n",
       indent,
       romnum
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -959,14 +949,13 @@ static bool codegen_goto_scene(cg2c_ctx_t *gctx, const char *romnum) {
    irnode_t *act_dat = tree_dat(act);
 
    // fixme: use KEYWRD_ACT _SCENE
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sgoto Act_%s_Scene_%s;\n",
       indent,
       act_dat->dat.s.run,
       romnum
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -978,13 +967,12 @@ err:
 }
 
 static bool codegen_comp(cg2c_ctx_t *gctx, const char *op) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cond = rctx->ol %s rctx->or;\n",
       indent,
       op
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -1005,13 +993,12 @@ static bool codegen_rememb(cg2c_ctx_t *gctx) {
    }
 
    // only possible: REMEMB const
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srememb(rctx, %s);\n",
       indent,
       var
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -1023,12 +1010,11 @@ err:
 }
 
 static bool codegen_recall(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srecall(rctx);\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -1050,7 +1036,7 @@ static bool codegen_jump(cg2c_ctx_t *gctx, bool v) {
 
    const char *neg = v ? "" : "!";
 
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%sif (%srctx->cond) goto Act_%s_Scene_%s_L%u;\n",
       indent,
@@ -1058,8 +1044,7 @@ static bool codegen_jump(cg2c_ctx_t *gctx, bool v) {
       act_dat->dat.s.run,
       scene_dat->dat.s.run,
       op_dat->dat.ui
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
@@ -1071,12 +1056,11 @@ err:
 }
 
 static bool codegen_negate(cg2c_ctx_t *gctx) {
-   int nchar = fprintf(
+   if (!fprintf_safe(
       gctx->fp,
       "%srctx->cond = !rctx->cond;\n",
       indent
-   );
-   if (nchar < 0) {
+   )) {
       goto err;
    }
 
