@@ -11,17 +11,30 @@
 #include "strutils.h"
 #include "argp_drivers.h"
 
-static bool print_manpage(compile_ctx_t *cctx);
+typedef struct {
+   list_t *ptrace;
+   const char *perr;
+   panic_handler *phdlr;
+   void *pnctx;
+} cfg_ctx_t;
 
-static bool print_version(compile_ctx_t *cctx);
+static cfg_ctx_t *create_fctx(compile_ctx_t *cctx);
 
-static inline bool easter_egg(compile_ctx_t *cctx);
+static void destroy_fctx(cfg_ctx_t *fctx);
+
+static bool print_manpage(cfg_ctx_t *fctx);
+
+static bool print_version(cfg_ctx_t *fctx);
+
+static inline bool easter_egg(cfg_ctx_t *fctx);
 
 static void panic_print_manpage(compile_ctx_t *cctx);
 
 /*==================*
  | EXTERN VARIABLES |
  *==================*/
-config_t cfg = {0};  /* Since config does not change, I made it external */
+
+// In light of config being invariant, I declared it external
+config_t cfg = {0};
 
 #endif

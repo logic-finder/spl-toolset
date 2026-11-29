@@ -42,9 +42,11 @@ typedef struct config {
    bool w_bp;
 } config_t;
 
-bool init_config(config_t *cfg);
-void destroy_config(config_t *cfg);
-void apply_config(config_t *cfg);
+bool init_config(compile_ctx_t *cctx);
+
+void destroy_config(compile_ctx_t *cctx);
+
+void apply_config(compile_ctx_t *cctx);
 
 extern config_t cfg;
 
