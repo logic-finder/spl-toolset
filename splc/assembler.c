@@ -101,7 +101,14 @@ free:
    }
    free(actx);
 
-   return stat;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
 static bool init_asm_ctx(compile_ctx_t *cctx, asm_ctx_t *actx) {

@@ -66,7 +66,14 @@ cleanup:
    arena_free_fallback(cctx->arena, octx->errs);
    free(octx);
 
-   return stat;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
 static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx) {

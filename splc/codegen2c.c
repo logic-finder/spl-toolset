@@ -88,7 +88,14 @@ free:
    free(gctx->destname);
    free(gctx);
 
-   return stat;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
 static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx) {
