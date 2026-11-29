@@ -92,7 +92,7 @@ free:
 }
 
 static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx) {
-   gctx->srcname = cctx->sourcefile;
+   gctx->srcname = cctx->srcname;
    gctx->destname = NULL;
    gctx->irt = cctx->irt;
    gctx->dp = tree_child(gctx->irt, 0);

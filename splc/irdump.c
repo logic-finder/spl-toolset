@@ -9,8 +9,8 @@ extern void irdump(compile_ctx_t *cctx) {
    ictx.irt = cctx->irt;
    ictx.nrtv = tree_child(ictx.irt, 1);
 
-   destname = make_destname(cctx->sourcefile, IR_EXTENSION);
-   if (destname == cctx->sourcefile) {
+   destname = make_destname(cctx->srcname, IR_EXTENSION);
+   if (destname == cctx->srcname) {
       printf("fatal: filename is empty\n");
       return false;
    }

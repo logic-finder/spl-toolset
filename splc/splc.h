@@ -48,7 +48,7 @@ typedef struct {
    array_t *toks;
    tree_t *pt;
    tree_t *irt;
-   const char *sourcefile;
+   const char *srcname;
    arena_t *arena;
    list_t *ptrace;  // panic trace: list of ptrace_info_t
    const char *perr;  // panic error: fatal error reason

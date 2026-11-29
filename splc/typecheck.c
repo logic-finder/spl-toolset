@@ -12,7 +12,7 @@ extern void typecheck(compile_ctx_t *cctx) {
    tctx.title = tree_child(tctx.pt, 0);
    tctx.dp = tree_child(tctx.pt, 1);
    tctx.cfg = cctx->cfg;
-   tctx.sourcefile = cctx->sourcefile;
+   tctx.sourcefile = cctx->srcname;
    tctx.ls = cctx->ls;
 
    if (cctx->cfg->vbs) safe_fputs(stdout, ENPREFIX "type-checking...");

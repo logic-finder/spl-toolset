@@ -73,7 +73,7 @@ static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx) {
    /*
     * Inherit cctx
     */
-   octx->srcname = cctx->sourcefile;
+   octx->srcname = cctx->srcname;
    octx->cfg = cctx->cfg;
    octx->arena = cctx->arena;
    octx->ls = cctx->ls;

@@ -62,7 +62,7 @@ extern void iroptimize(compile_ctx_t *cctx) {
    zctx.cfg = cctx->cfg;
    zctx.irt = cctx->irt;
    zctx.nrtv = tree_child(zctx.irt, 1);
-   zctx.sourcefile = cctx->sourcefile;
+   zctx.sourcefile = cctx->srcname;
 
    if (cctx->cfg->vbs) safe_fputs(stdout, ENPREFIX "optimizing IR...");
 

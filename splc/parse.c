@@ -23,7 +23,7 @@ extern bool parse(compile_ctx_t *cctx) {
    }
 
    pctx->cfg = cctx->cfg;
-   pctx->sourcefile = cctx->sourcefile;
+   pctx->sourcefile = cctx->srcname;
    pctx->ls = cctx->ls;
    pctx->toks = cctx->toks;
    pctx->len = array_size(pctx->toks);
