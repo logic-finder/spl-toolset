@@ -1,6 +1,10 @@
 #ifndef PARSE_H
 #define PARSE_H
 
+/************
+ * INCLUDES *
+ ************/
+
 #include <stdbool.h>
 
 #include "splc.h"
@@ -8,8 +12,16 @@
 #include "argparse.h"
 #include "array.adt.h"
 
+/**********
+ * MACROS *
+ **********/
+
 // fixme: rename meaningfully
 #define TREE_CHDAT(t,i) ((node_t *) tree_chdat((t),(i)))
+
+/************
+ * TYPEDEFS *
+ ************/
 
 typedef enum nodekind {
    /* Note: NODEKIND__FINALE is compared to the return
@@ -83,12 +95,12 @@ typedef enum nodekind {
    NODEKIND_FACT
 } nodekind_t;
 
-/*
- * `dat` - an union; either an int or a string structure
- *    `.n` - treats the union as an int value
- *    `.s` - treats the union as a string structure
- *       `.run` - a string
- *       `.len` - the length of the string
+/* `dat` - an union; either an int or a string structure
+ *    - `.n` - treats the union as an int value
+ *    - `.s` - treats the union as a string structure
+ *       - `.run` - a string
+ *       - `.len` - the length of the string
+ *
  * `kind` - kind of node
  * `lnum` - the line number to which this node belongs
  * `lpos` - the position in the line
@@ -108,6 +120,16 @@ typedef struct node {
    nodekind_t kind;
    size_t lnum, lpos;
 } node_t;
+
+typedef enum {
+   PtSectIdxTitle = 0,
+   PtSectIdxDp    = 1,
+   PtSectIdxNrtv  = 2
+} pt_sect_idx_t;
+
+/**************
+ * PROTOTYPES *
+ **************/
 
 bool parse(compile_ctx_t *cctx);
 
