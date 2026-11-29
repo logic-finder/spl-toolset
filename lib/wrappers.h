@@ -127,6 +127,10 @@ void safe_fprintf(FILE *fp, const char *fmt, ...);
 [[deprecated]]
 void safe_fscanf(FILE *fp, const char *fmt, int n, ...);
 
+extern bool vfprintf_safe(FILE *fp, const char *fmt, va_list ap);
+
+extern bool fprintf_safe(FILE *fp, const char *fmt, ...);
+
 extern bool log(const char *fmt, ...);
 
 extern bool fwrite_safe(

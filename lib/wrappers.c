@@ -237,16 +237,54 @@ extern void safe_fscanf(FILE *fp, const char *fmt, int n, ...) {
    va_end(ap);
 }
 
+extern bool vfprintf_safe(FILE *fp, const char *fmt, va_list ap) {
+   int nchar;
+
+   nchar = vfprintf(fp, fmt, ap);
+   if (nchar < 0) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+extern bool fprintf_safe(FILE *fp, const char *fmt, ...) {
+   bool stat = false;
+
+   va_list ap;
+
+   va_start(ap, fmt);
+
+   if (!vfprintf_safe(fp, fmt, ap)) {
+      goto cleanup;
+   }
+
+   stat = true;
+
+cleanup:
+   va_end(ap);
+
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
 extern bool log(const char *fmt, ...) {
    bool stat = false;
 
    va_list ap;
-   int nchar;
 
    va_start(ap, fmt);
 
-   nchar = vprintf(fmt, ap);
-   if (nchar < 0) {
+   if (!vfprintf_safe(stdout, fmt, ap)) {
       goto cleanup;
    }
 
