@@ -306,16 +306,16 @@ err:
 extern bool fwrite_safe(
    void *src,
    size_t siz,
-   size_t cnt,
+   size_t nmemb,
    FILE *dest
 ) {
    // https://en.cppreference.com/c/io/fwrite
 
-   if (siz == 0 || cnt == 0) {
+   if (siz == 0 || nmemb == 0) {
       goto ok;  // in this case, fwrite returns 0
    }
 
-   if (cnt != fwrite(src, siz, cnt, dest)) {
+   if (nmemb != fwrite(src, siz, nmemb, dest)) {
       goto err;
    }
 
