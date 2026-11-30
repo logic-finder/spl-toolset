@@ -326,6 +326,22 @@ err:
    return false;
 }
 
+extern bool fread_safe(
+   void *dest,
+   size_t siz,
+   size_t nmemb,
+   FILE *src
+) {
+   if (fread(dest, siz, nmemb, src) != nmemb) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
 extern FILE *fopen_wrap(
    const char *filename,
    const char *mode,

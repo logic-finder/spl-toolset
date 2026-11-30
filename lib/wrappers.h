@@ -140,6 +140,13 @@ extern bool fwrite_safe(
    FILE *dest
 );
 
+extern bool fread_safe(
+   void *dest,
+   size_t siz,
+   size_t nmemb,
+   FILE *src
+);
+
 extern FILE *fopen_safe(
    const char *filename,
    const char *mode,
