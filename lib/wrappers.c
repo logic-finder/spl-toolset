@@ -306,7 +306,7 @@ err:
 extern bool fwrite_safe(
    void *src,
    size_t siz,
-   unsigned int cnt,
+   size_t cnt,
    FILE *dest
 ) {
    // https://en.cppreference.com/c/io/fwrite

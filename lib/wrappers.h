@@ -136,7 +136,7 @@ extern bool log(const char *fmt, ...);
 extern bool fwrite_safe(
    void *src,
    size_t siz,
-   unsigned int cnt,
+   size_t cnt,
    FILE *dest
 );
 
