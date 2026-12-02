@@ -33,7 +33,7 @@ typedef struct {
    bool eoe;
    optmd_t *table;
    size_t table_len;
-   array_t *sourcefiles;
+   array_t *srcnames;
    size_t errcnt;
    size_t errcnt_max;
    argerr_t err;

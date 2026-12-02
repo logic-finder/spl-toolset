@@ -27,7 +27,7 @@ extern bool parse_argv(
    const char *argv[],
    optmd_t table[],
    size_t table_len,
-   array_t *sourcefiles
+   array_t *srcnames
 ) {
    bool parse_ret = false;
    arena_t *arena = NULL;
@@ -56,7 +56,7 @@ extern bool parse_argv(
    actx->eoe = false;
    actx->table = table;
    actx->table_len = table_len;
-   actx->sourcefiles = sourcefiles;
+   actx->srcnames = srcnames;
    actx->errcnt = 0;
    actx->errcnt_max = 20;
    actx->err = (argerr_t) {

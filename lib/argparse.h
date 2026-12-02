@@ -49,7 +49,7 @@ bool parse_argv(
    const char *argv[],
    optmd_t table[],
    size_t table_len,
-   array_t *sourcefiles
+   array_t *srcnames
 );
 
 [[nodiscard]]
