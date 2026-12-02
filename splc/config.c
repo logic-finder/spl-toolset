@@ -25,7 +25,7 @@ err:
    return NULL;
 }
 
-static void destroy_fctx(cfg_ctx_t *fctx) {
+static void destroy_cfg_ctx(cfg_ctx_t *fctx) {
    free(fctx);
 }
 
@@ -84,7 +84,7 @@ cleanup:
       PH_COPY(cctx, fctx);
       PTRACE(cctx);
    }
-   destroy_fctx(fctx);
+   destroy_cfg_ctx(fctx);
 
    if (!stat) {
       goto err;
@@ -161,7 +161,7 @@ cleanup:
       PH_COPY(cctx, fctx);
       PTRACE(cctx);
    }
-   destroy_fctx(fctx);
+   destroy_cfg_ctx(fctx);
 
    if (!stat) {
       goto err;

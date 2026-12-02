@@ -32,7 +32,7 @@ typedef struct {
 
 static cfg_ctx_t *create_cfg_ctx(compile_ctx_t *cctx);
 
-static void destroy_fctx(cfg_ctx_t *fctx);
+static void destroy_cfg_ctx(cfg_ctx_t *fctx);
 
 static bool print_manpage(cfg_ctx_t *fctx);
 
