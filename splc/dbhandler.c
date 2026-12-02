@@ -1,234 +1,542 @@
 #include "dbhandler.h"
 #include "dbhandler.internals.h"
 
-extern void dbload(config_t *cfg) {
-   dbcheck();
-   load_section(SECTKIND_NAME, NAME_DTSIZ);
-   load_section(SECTKIND_ADJ ,  ADJ_DTSIZ);
-   load_section(SECTKIND_NOUN, NOUN_DTSIZ);
-   load_section(SECTKIND_COMP, COMP_DTSIZ);
-   if (cfg->vbs) safe_vprintf(ENPREFIX
-      "loaded the database " Cbyellow DBFILENAME Creset " ("
-      Cbwhite "%d" Creset " names, " Cbwhite "%d" Creset " adjs, "
-      Cbwhite "%d" Creset " nouns, " Cbwhite "%d" Creset " cmps)\n",
-      ecnts[SECTKIND_NAME], ecnts[SECTKIND_ADJ],
-      ecnts[SECTKIND_NOUN], ecnts[SECTKIND_COMP]
-   );
-   safe_fclose(db);
-}
+static dbhdlr_ctx_t *create_dctx(void) {
+   dbhdlr_ctx_t *dctx;
 
-extern void dbunload(void) {
-   for (int i = 0; i < SECTNUM; i++) {
-      free(sects[i]);
+   // Init dctx
+   if (!(dctx = malloc(sizeof *dctx))) {
+      goto err;
    }
+
+   for (size_t i = 0; i < SECTNUM; i++) {
+      dctx->secpos[i] = 0;
+      dctx->ecnts [i] = 0;
+      dctx->secpos[i] = NULL;
+   }
+
+   dctx->why = "unknown reason";
+   dctx->le = isle();
+   dctx->be = !dctx->le;
+   dctx->db = NULL;
+
+   return dctx;
+
+err:
+   return NULL;
 }
 
-extern bool query_name(const char *key) {
-   void *record;
+extern dbhdlr_ctx_t *dbload(config_t *cfg) {
+   bool stat = false;
+   bool fopened = false;
 
-   record = bsearch(
+   dbhdlr_ctx_t *dctx;
+
+   // Init dctx
+   if (!(dctx = create_dctx())) {
+      report_error("failed to create dctx");
+      return NULL;  // nothing to cleanup; early return
+   }
+
+   // Open words.spldb
+   if (!(dctx->db = fopen_safe(DBFILENAME, "rb", &fopened))) {
+      dctx->why = "failed to open words.spldb";
+      goto cleanup;
+   }
+
+   // Validate db & read metadata
+   if (!dbcheck(dctx)) {
+      goto cleanup;
+   }
+
+   // Load all sections
+   if (!load_sections(dctx)) {
+      goto cleanup;
+   }
+
+   // Notify the end of work
+   if (cfg->vbs) {
+      (void) log(
+         ENPREFIX "loaded the database " Cbyellow DBFILENAME Creset " ("
+         Cbwhite "%d" Creset " names, " Cbwhite "%d" Creset " adjs, "
+         Cbwhite "%d" Creset " nouns, " Cbwhite "%d" Creset " cmps)\n",
+         dctx->ecnts[SECTKIND_NAME], dctx->ecnts[SECTKIND_ADJ],
+         dctx->ecnts[SECTKIND_NOUN], dctx->ecnts[SECTKIND_COMP]
+      );
+   }
+
+   // Cleanup can fail
+   stat = true;
+
+   /* The order of cleanup is very important:
+    * fclose_wrap() presumes fopen() has been successful.
+    */
+cleanup:
+   if (!fopened) {
+      goto end;
+   }
+   if (!fclose_wrap(dctx->db)) {
+      stat = false;
+      dctx->why = "failed to fclose words.spldb";
+      goto end;
+   }
+
+end:
+   if (!stat) {
+      goto err;
+   }
+
+   return dctx;
+
+err:
+   report_error(dctx->why);
+   return NULL;
+}
+
+extern void dbunload(dbhdlr_ctx_t *dctx) {
+   if (!dctx) {
+      goto done;
+   }
+
+   for (size_t i = 0; i < SECTNUM; i++) {
+      free(dctx->sects[i]);
+   }
+   free(dctx);
+
+done:
+   return;
+}
+
+extern bool query_name(dbhdlr_ctx_t *dctx, const char *key) {
+   void *record = bsearch(
       key,
-      sects[SECTKIND_NAME],
-      ecnts[SECTKIND_NAME],
+      dctx->sects[SECTKIND_NAME],
+      dctx->ecnts[SECTKIND_NAME],
       NAME_DTSIZ,
       compare_rec_A
    );
 
-   return record ? true : false;
+   if (!record) {
+      goto not_found;
+   }
+
+   return true;
+
+not_found:
+   return false;
 }
 
-extern bool query_adj(const char *key) {
-   void *record;
-
-   record = bsearch(
+extern bool query_adj(dbhdlr_ctx_t *dctx, const char *key) {
+   void *record = bsearch(
       key,
-      sects[SECTKIND_ADJ],
-      ecnts[SECTKIND_ADJ],
+      dctx->sects[SECTKIND_ADJ],
+      dctx->ecnts[SECTKIND_ADJ],
       ADJ_DTSIZ,
       compare_rec_A
    );
 
-   return record ? true : false;
+   if (!record) {
+      goto not_found;
+   }
+
+   return true;
+
+not_found:
+   return false;
 }
 
-extern bool query_noun(const char *key, int *ret) {
-   void *record;
-
-   record = bsearch(
+extern bool query_noun(dbhdlr_ctx_t *dctx, const char *key, int *ret) {
+   void *record = bsearch(
       key,
-      sects[SECTKIND_NOUN],
-      ecnts[SECTKIND_NOUN],
+      dctx->sects[SECTKIND_NOUN],
+      dctx->ecnts[SECTKIND_NOUN],
       NOUN_DTSIZ,
       compare_rec_B
    );
 
-   if (!record)
-      return false;
+   if (!record) {
+      goto not_found;
+   }
 
-   if (ret)
+   if (ret) {
       *ret = ((char *) record)[0];
+   }
    return true;
+
+not_found:
+   return false;
 }
 
-extern bool query_comp(const char *key, int *ret) {
+extern bool query_comp(dbhdlr_ctx_t *dctx, const char *key, int *ret) {
    void *record;
 
    record = bsearch(
       key,
-      sects[SECTKIND_COMP],
-      ecnts[SECTKIND_COMP],
+      dctx->sects[SECTKIND_COMP],
+      dctx->ecnts[SECTKIND_COMP],
       COMP_DTSIZ,
       compare_rec_B
    );
 
-   if (!record)
-      return false;
+   if (!record) {
+      goto not_found;
+   }
 
-   if (ret)
+   if (ret) {
       *ret = ((char *) record)[0];
+   }
    return true;
+
+not_found:
+   return false;
 }
 
-extern bool query_adj_lower(const char *key) {
+extern bool query_adj_lower(
+   dbhdlr_ctx_t *dctx,
+   const char *key,
+   bool *query_stat
+) {
+   bool stat = false;
+
    char *tmp;
-   bool query_status;
 
    if (!(tmp = tolower_str(key))) {
-      return false;  /* fixme: bool 을 리턴할게 아니라 int를 리턴해야 할듯 -1 */
+      goto cleanup;
    }
-   query_status = query_adj(tmp);
+
+   *query_stat = query_adj(dctx, tmp);
+
+   stat = true;
+
+cleanup:
    free(tmp);
 
-   return query_status;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
-extern bool query_comp_lower(const char *key, int *ret) {
+extern bool query_comp_lower(
+   dbhdlr_ctx_t *dctx,
+   const char *key,
+   int *ret,
+   bool *query_stat
+) {
+   bool stat = false;
+
    char *tmp;
-   bool query_status;
 
    if (!(tmp = tolower_str(key))) {
-      return false;  /* fixme: bool 을 리턴할게 아니라 int를 리턴해야 할듯 -1 */
+      goto cleanup;
    }
-   query_status = query_comp(tmp, ret);
+
+   *query_stat = query_comp(dctx, tmp, ret);
+
+   stat = true;
+
+cleanup:
    free(tmp);
 
-   return query_status;
+   if (!stat) {
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
 }
 
-static void dbcheck(void) {
-   int ret;
+static bool dbcheck(dbhdlr_ctx_t *dctx) {
+   // Check metadata section header
+   if (!check_mtdt_hd(dctx)) {
+      goto err;
+   }
+
+   // Check metadata section archive flag
+   if (!check_mtdt_af(dctx)) {
+      goto err;
+   }
+
+   // Read section positions at once
+   if (!read_secpos(dctx)) {
+      goto err;
+   }
+
+   // Check section headers & read entry counts, one after another
+   if (!check_sections(dctx)) {
+      goto err;
+   }
+
+   // Update section positions
+   update_secpos(dctx);
+
+   return true;
+
+err:
+   return false;
+}
+
+static bool check_mtdt_hd(dbhdlr_ctx_t *dctx) {
    uint32_t header;
+
+   if (!fread_safe(&header, MTDT_HD, 1, dctx->db)) {
+      dctx->why = "failed to read metadata section header";
+      goto err;
+   }
+   if (dctx->le) {
+      header = endrev32(header);
+   }
+   if (header != HEADER_METADATA) {
+      dctx->why = "corrupted database";
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+static bool check_mtdt_af(dbhdlr_ctx_t *dctx) {
    uint8_t af;
 
-   le = isle(), be = !le;
-   db = safe_fopen(DBFILENAME, "rb");
-
-   /* Checks metadata section header */
-   ret = fread(&header, MTDT_HD, 1, db);
-   if (ret < 1) ERR("fread error");
-   if (le) header = endrev32(header);
-   if (header != HEADER_METADATA) {
-      dberr(msgs.sys.db.corrupted);
+   if (!fread_safe(&af, MTDT_AF, 1, dctx->db)) {
+      dctx->why = "failed to read section archive flag";
+      goto err;
    }
-
-   /* Checks metadata section archive flag */
-   ret = fread(&af, MTDT_AF, 1, db);
-   if (ret < 1) ERR("fread error");
    if (af == Arcflg_t) {
-      dberr(msgs.sys.db.archived);
+      dctx->why = "archived database; restore it first";
+      goto err;
    }
 
-   /* Reads section positions */
-   ret = fread(secpos, MTDT_SP, SECTNUM, db);
-   if (ret < SECTNUM) ERR("fread error");
-   if (be) {
+   return true;
+
+err:
+   return false;
+}
+
+static bool read_secpos(dbhdlr_ctx_t *dctx) {
+   if (!fread_safe(dctx->secpos, MTDT_SP, SECTNUM, dctx->db)) {
+      dctx->why = "failed to read section positions";
+      goto err;
+   }
+   if (dctx->be) {
       for (size_t i = 0; i < SECTNUM; i++) {
-         secpos[i] = endrev32(secpos[i]);
+         dctx->secpos[i] = endrev32(dctx->secpos[i]);
       }
    }
 
-   // Check section header & read entry count
-   check_secthead(SECTKIND_NAME, NAME_HD, HEADER_NAMESECT);
-   read_ecnt(SECTKIND_NAME, NAME_EC);
+   return true;
 
-   check_secthead(SECTKIND_ADJ, ADJ_HD, HEADER_ADJSECT);
-   read_ecnt(SECTKIND_ADJ, ADJ_EC);
-
-   check_secthead(SECTKIND_NOUN, NOUN_HD, HEADER_NOUNSECT);
-   read_ecnt(SECTKIND_NOUN, NOUN_EC);
-
-   check_secthead(SECTKIND_COMP, COMP_HD, HEADER_COMPSECT);
-   read_ecnt(SECTKIND_COMP, COMP_EC);
-
-   // Update section positions
-   secpos[SECTKIND_NAME] += NAME_MTDTSIZ;
-   secpos[SECTKIND_ADJ ] +=  ADJ_MTDTSIZ;
-   secpos[SECTKIND_NOUN] += NOUN_MTDTSIZ;
-   secpos[SECTKIND_COMP] += COMP_MTDTSIZ;
+err:
+   return false;
 }
 
-static void check_secthead(
+static bool check_secthead(
+   dbhdlr_ctx_t *dctx,
    sectkind_t kind,
    int hdsiz,
    uint32_t against
 ) {
-   int ret;
    uint32_t header;
 
-   safe_fseek(db, secpos[kind], SEEK_SET);
-   ret = fread(&header, hdsiz, 1, db);
-   if (ret < 1) ERR("fread error");
-   if (le) header = endrev32(header);
-   if (header != against)
-      dberr(msgs.sys.db.corrupted);
-}
-
-static void read_ecnt(sectkind_t kind, int ecntsiz) {
-   int ret;
-
-   ret = fread(&ecnts[kind], ecntsiz, 1, db);
-   if (ret < 1) ERR("fread error");
-   if (be) ecnts[kind] = endrev32(ecnts[kind]);
-}
-
-static void load_section(sectkind_t kind, size_t esiz) {
-   unsigned int ret;
-
-   sects[kind] = safe_malloc(ecnts[kind] * esiz);
-   safe_fseek(db, secpos[kind], SEEK_SET);
-   ret = fread(sects[kind], esiz, ecnts[kind], db);
-   if (ret < ecnts[kind]) {
-      ERR("fread error");
+   if (fseek(dctx->db, dctx->secpos[kind], SEEK_SET)) {
+      dctx->why = "failed to fseek the requested section header";
+      goto err;
    }
+
+   if (!fread_safe(&header, hdsiz, 1, dctx->db)) {
+      dctx->why = "failed to read the requested header size";
+      goto err;
+   }
+
+   if (dctx->le) {
+      header = endrev32(header);
+   }
+
+   if (header != against) {
+      dctx->why = "the requested header seems corrupted";
+      goto err;
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+static bool read_ecnt(dbhdlr_ctx_t *dctx, sectkind_t kind, int ecntsiz) {
+   if (!fread_safe(&dctx->ecnts[kind], ecntsiz, 1, dctx->db)) {
+      dctx->why = "failed to read the requested element count";
+      goto err;
+   }
+
+   if (dctx->be) {
+      dctx->ecnts[kind] = endrev32(dctx->ecnts[kind]);
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+static bool check_sections(dbhdlr_ctx_t *dctx) {
+   typedef struct {
+      sectkind_t     kind;
+      size_t         hdsiz;
+      unsigned long  magic;
+      size_t         ecnt;
+   } mapper_t;
+
+   static const mapper_t maps[] = {
+   /*   .kind           .hdsiz    .magic            .ecnt   */
+      { SECTKIND_NAME , NAME_HD , HEADER_NAMESECT , NAME_EC },
+      { SECTKIND_ADJ  , ADJ_HD  , HEADER_ADJSECT  , ADJ_EC  },
+      { SECTKIND_NAME , NAME_HD , HEADER_NAMESECT , NAME_EC },
+      { SECTKIND_COMP , COMP_HD , HEADER_COMPSECT , COMP_EC }
+   };
+   static const maps_len = ARRLEN(maps);
+
+   const mapper_t *map;
+
+   for (size_t i = 0; i < maps_len; i++) {
+      map = &maps[i];
+
+      if (!check_secthead(dctx, map->kind, map->hdsiz, map->magic)) {
+         goto err;
+      }
+      if (!read_ecnt(dctx, map->kind, map->ecnt)) {
+         goto err;
+      }
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+static void update_secpos(dbhdlr_ctx_t *dctx) {
+   typedef struct {
+      sectkind_t  kind;
+      size_t      mtdtsiz;
+   } mapper_t;
+
+   static const mapper_t maps[] = {
+      { SECTKIND_NAME , NAME_MTDTSIZ },
+      { SECTKIND_ADJ  , ADJ_MTDTSIZ  },
+      { SECTKIND_NOUN , NOUN_MTDTSIZ },
+      { SECTKIND_COMP , COMP_MTDTSIZ }
+   };
+   static const maps_len = ARRLEN(maps);
+
+   const mapper_t *map;
+
+   for (size_t i = 0; i < maps_len; i++) {
+      map = &maps[i];
+      dctx->secpos[map->kind] += map->mtdtsiz;
+   }
+
+   return true;
+}
+
+static bool load_sections(dbhdlr_ctx_t *dctx) {
+   typedef struct {
+      sectkind_t  kind;
+      size_t      dtsiz;
+   } mapper_t;
+
+   static const mapper_t maps[] = {
+      { SECTKIND_NAME , NAME_DTSIZ },
+      { SECTKIND_ADJ  , ADJ_DTSIZ  },
+      { SECTKIND_NOUN , NOUN_DTSIZ },
+      { SECTKIND_COMP , COMP_DTSIZ }
+   };
+   static const maps_len = ARRLEN(maps);
+
+   const mapper_t *map;
+
+   for (size_t i = 0; i < maps_len; i++) {
+      map = &maps[i];
+      if (!load_section(dctx, map->kind, map->dtsiz)) {
+         goto err;
+      }
+   }
+
+   return true;
+
+err:
+   return false;
+}
+
+static bool load_section(dbhdlr_ctx_t *dctx, sectkind_t kind, size_t esiz) {
+   if (!(dctx->sects[kind] = malloc(dctx->ecnts[kind] * esiz))) {
+      dctx->why = "failed to malloc for the requested section";
+      goto err;
+   }
+
+   if (fseek(dctx->db, dctx->secpos[kind], SEEK_SET)) {
+      dctx->why = "failed to fseek the requested section";
+      goto err;
+   }
+
+   if (!fread_safe(dctx->sects[kind], esiz, dctx->ecnts[kind], dctx->db)) {
+      dctx->why = "failed to fread the requested section";
+      goto err;
+   }
+
+   return true;
+
+err:
+   free(dctx->sects[kind]);
+   return false;
 }
 
 static int compare_rec_A(const void *key, const void *elem) {
-   /* elem = a pointer to an array member whose size is 65 bytes */
-   const char *e;
-   // int len;
+   // elem - a pointer to an element of type record_B
 
-   e = elem;  /* treat elem as a (char *) */
-   // len = e[0];
+   /* record_A Structure:
+    *    length of string (1 byte) + string (64 bytes)
+    */
 
-   /* Note: 64 = DT_S */
-   return strncmp((char *) key, e + 1, 64);
+   const char *e, *str;
+
+   e = elem;  // Treat elem as a (char *)
+   str = e + 1;
+
+   // Note: DT_S == 64
+   return strncmp((char *) key, str, 64);
 }
 
 static int compare_rec_B(const void *key, const void *elem) {
-   const char *e;
-   // int len;
+   // elem - a pointer to an element of type record_B
 
-   e = elem;
-   // len = e[1];  /* e[0] is kind */
+   /* record_B Structure:
+    *    kind (1 byte) + length (1 byte) + string (64 bytes)
+    */
 
-   /* Note. 64 = DT_S */
-   return strncmp((char *) key, e + 2, 64);
+   const char *e, *str;
+
+   e = elem;  // Treat elem as a (char *)
+   str = e + 2;
+
+   // Note: DT_S == 64
+   return strncmp((char *) key, str, 64);
 }
 
-static inline void dberr(const char *reason) {
-   safe_vprintf(
-      Cbred "<DB error>" Creset "%s\n",
+static inline void report_error(const char *reason) {
+   (void) fprintf(
+      stderr,
+      "fatal: something went wrong while handling DB:\n"
+      Cbwhite "   %s.\n" Creset
+      "The program is to be stopped.\n",
       reason
    );
-   exit(EXIT_FAILURE);
 }
