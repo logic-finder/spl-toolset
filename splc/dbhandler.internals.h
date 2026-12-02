@@ -41,7 +41,7 @@ struct dbhdlr_ctx {
  * PROTOTYPES *
  **************/
 
-static dbhdlr_ctx_t *create_dctx(void);
+static dbhdlr_ctx_t *create_dbhdlr_ctx(void);
 
 static bool dbcheck(dbhdlr_ctx_t *dctx);
 

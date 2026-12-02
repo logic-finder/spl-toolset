@@ -1,7 +1,7 @@
 #include "dbhandler.h"
 #include "dbhandler.internals.h"
 
-static dbhdlr_ctx_t *create_dctx(void) {
+static dbhdlr_ctx_t *create_dbhdlr_ctx(void) {
    dbhdlr_ctx_t *dctx;
 
    // Init dctx
@@ -33,7 +33,7 @@ extern dbhdlr_ctx_t *dbload(config_t *cfg) {
    dbhdlr_ctx_t *dctx;
 
    // Init dctx
-   if (!(dctx = create_dctx())) {
+   if (!(dctx = create_dbhdlr_ctx())) {
       report_error("failed to create dctx");
       return NULL;  // nothing to cleanup; early return
    }

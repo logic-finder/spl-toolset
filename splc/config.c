@@ -5,7 +5,7 @@
 // fixme: cctx->perr 를 바로 수정하지 말고, 내부적으로 별도 변수를 정의했다가 copy하기
 //=============================
 
-static cfg_ctx_t *create_fctx(compile_ctx_t *cctx) {
+static cfg_ctx_t *create_cfg_ctx(compile_ctx_t *cctx) {
    cfg_ctx_t *fctx;
 
    // Init fctx
@@ -60,7 +60,7 @@ extern bool init_config(compile_ctx_t *cctx) {
    cctx->cfg->w_bp = false;
 
    // Create fctx to use PH_COPY
-   if (!(fctx = create_fctx(cctx))) {
+   if (!(fctx = create_cfg_ctx(cctx))) {
       PTRACE(cctx);
       return false;  // nothing to cleanup; early return
    }
@@ -107,7 +107,7 @@ extern bool apply_config(compile_ctx_t *cctx) {
    cfg_ctx_t *fctx;
 
    // Init fctx
-   if (!(fctx = create_fctx(cctx))) {
+   if (!(fctx = create_cfg_ctx(cctx))) {
       PTRACE(cctx);
       return false;  // nothing to cleanup; early return
    }

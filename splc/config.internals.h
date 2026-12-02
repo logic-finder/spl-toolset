@@ -30,7 +30,7 @@ typedef struct {
  * PROTOTYPES *
  **************/
 
-static cfg_ctx_t *create_fctx(compile_ctx_t *cctx);
+static cfg_ctx_t *create_cfg_ctx(compile_ctx_t *cctx);
 
 static void destroy_fctx(cfg_ctx_t *fctx);
 
@@ -47,6 +47,7 @@ static void panic_print_manpage(compile_ctx_t *cctx);
  **********************/
 
 // In light of config being invariant, I declared it external
+// 그냥 splc.c로 이관하자
 config_t cfg;
 
 #endif
