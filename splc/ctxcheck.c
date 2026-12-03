@@ -13,16 +13,10 @@ extern compile_statcode_t ctxcheck(compile_ctx_t *cctx) {
     */
    ctxcheck_ctx_t *octx;
 
-   // Alloc `octx`
-   if (!(octx = malloc(sizeof *octx))) {
-      cctx->perr = "failed to create octx";
+   // Create ctxcheck context
+   if (!(octx = create_ctxcheck_ctx(cctx))) {
       PTRACE(cctx);
       return false;  // nothing to cleanup; early return
-   }
-
-   // Init every field of `octx`
-   if (!init_ctxcheck_ctx(cctx, octx)) {
-      goto cleanup;
    }
 
    // Notify the start of the work
@@ -76,7 +70,14 @@ err:
    return false;
 }
 
-static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx) {
+static ctxcheck_ctx_t *create_ctxcheck_ctx(compile_ctx_t *cctx) {
+   ctxcheck_ctx_t *octx;
+
+   if (!(octx = malloc(sizeof *octx))) {
+      cctx->perr = "failed to create ctxcheck context";
+      goto err;
+   }
+
    /*
     * Inherit cctx
     */
@@ -153,11 +154,11 @@ static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx) {
    octx->pnctx = NULL;
 
    // Everything OK
-   return true;
+   return octx;
 
 err:
    PTRACE(octx);
-   return false;
+   return NULL;
 }
 
 static bool check_warnings(ctxcheck_ctx_t *octx) {

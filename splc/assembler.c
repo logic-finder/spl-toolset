@@ -30,15 +30,10 @@ extern bool assemble(compile_ctx_t *cctx) {
 
    asm_ctx_t *actx;
 
-   // Init actx
-   if (!(actx = malloc(sizeof *actx))) {
-      cctx->perr = "failed to create actx";
+   // Create assembler context
+   if (!(actx = create_asm_ctx(cctx))) {
       PTRACE(cctx);
       return false;  // nothing to cleanup; early return
-   }
-
-   if (!init_asm_ctx(cctx, actx)) {
-      goto cleanup;
    }
 
    // Create a destination file
@@ -111,7 +106,14 @@ err:
    return false;
 }
 
-static bool init_asm_ctx(compile_ctx_t *cctx, asm_ctx_t *actx) {
+static asm_ctx_t *create_asm_ctx(compile_ctx_t *cctx) {
+   asm_ctx_t *actx;
+
+   if (!(actx = malloc(sizeof *actx))) {
+      cctx->perr = "failed to create assembler context";
+      goto err;
+   }
+
    actx->destname = cctx->cfg->out;
    actx->cfg = cctx->cfg;
    actx->le = isle();
@@ -124,7 +126,11 @@ static bool init_asm_ctx(compile_ctx_t *cctx, asm_ctx_t *actx) {
    actx->phdlr = NULL;
    actx->pnctx = NULL;
 
-   return true;
+   return actx;
+
+err:
+   PTRACE(cctx);
+   return NULL;
 }
 
 static bool write2dest(asm_ctx_t *actx) {

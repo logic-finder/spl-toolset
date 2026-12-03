@@ -10,7 +10,7 @@ static cfg_ctx_t *create_cfg_ctx(compile_ctx_t *cctx) {
 
    // Init fctx
    if (!(fctx = malloc(sizeof *fctx))) {
-      cctx->perr = "failed to create fctx";
+      cctx->perr = "failed to create config context";
       goto err;
    }
 

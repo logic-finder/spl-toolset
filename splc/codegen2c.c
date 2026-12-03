@@ -10,16 +10,11 @@ extern bool transpile2c(compile_ctx_t *cctx) {
 
    cg2c_ctx_t *gctx;
 
-   // Init gctx
-   if (!(gctx = malloc(sizeof *gctx))) {
-      cctx->perr = "failed to create gctx";
+   // Create codegen2c context
+   if (!(gctx = create_cg2c_ctx(cctx))) {
       PTRACE(cctx);
-      return false;
+      return false;  // nothing to cleanup; early return
    };
-
-   if (!init_cg2c_ctx(cctx, gctx)) {
-      goto cleanup;
-   }
 
    // Create a destination file
    if (!(gctx->destname = create_dest(gctx))) {
@@ -98,7 +93,14 @@ err:
    return false;
 }
 
-static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx) {
+static cg2c_ctx_t *create_cg2c_ctx(compile_ctx_t *cctx) {
+   cg2c_ctx_t *gctx;
+
+   if (!(gctx = malloc(sizeof *gctx))) {
+      cctx->perr = "failed to create codegen2c context";
+      goto err;
+   }
+
    gctx->srcname = cctx->srcname;
    gctx->destname = NULL;
    gctx->irt = cctx->irt;
@@ -112,7 +114,11 @@ static bool init_cg2c_ctx(compile_ctx_t *cctx, cg2c_ctx_t *gctx) {
    gctx->phdlr = NULL;
    gctx->pnctx = NULL;
 
-   return true;
+   return gctx;
+
+err:
+   PTRACE(cctx);
+   return NULL;
 }
 
 static char *create_dest(cg2c_ctx_t *gctx) {

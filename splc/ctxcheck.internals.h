@@ -106,7 +106,7 @@ struct ctxcheck_ctx {
  * PROTOTYPES *
  **************/
 
-static bool init_ctxcheck_ctx(compile_ctx_t *cctx, ctxcheck_ctx_t *octx);
+static ctxcheck_ctx_t *create_ctxcheck_ctx(compile_ctx_t *cctx);
 
 static bool check_warnings(ctxcheck_ctx_t *octx);
 
